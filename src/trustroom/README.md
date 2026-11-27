@@ -134,7 +134,18 @@ Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`,
   placeholders such as `{left_until_payday}`, and the code fills in the computed value. Each place gets only its own
   placeholders (the sentence above the spending piece can't use the goal's figures). A text with any figure of its
   own (digit, %, "two", "half", …) or an unknown placeholder is rejected and the deterministic text is shown. So a
-  figure can neither be invented nor land in the wrong place. The chat still uses the number guard (next step).
+  figure can neither be invented nor land in the wrong place. The chat uses placeholders too (named `in_m1` … for the
+  last full month and before), with the number guard only as its last resort.
+- **Calculations in the chat (`app/calc.py`):** Apertus never adds, averages or multiplies in its head. It writes the
+  calculation with placeholders, e.g. `{= in_m1 + in_m2 + in_m3}`, and the bank computes it from the exact (unrounded)
+  values; only the result is shown, its meaning on hover. Allowed: + − × ÷ and brackets, at least one placeholder; CHF
+  only with CHF (a bare number can't be added to an amount, so no figure can be smuggled in), no CHF × CHF, no division
+  by zero. A result written as "a month" or "a year" must really be one (an average of single months; a monthly amount
+  × 12). A calculation that breaks a rule goes into the correction round with the reason, and nothing in curly braces
+  ever reaches the customer. Figures and number words from the customer's own question ("the last three months") may
+  be repeated. Live with Apertus v1.5 70B and 70B-thinking (math questions, 4 customers): correct answers from about
+  21% to about 71%; every calculation was exact, the remaining wrong figures come from picking the wrong placeholder
+  (e.g. the wrong months) or from the last-resort path.
 - **Ethics built in:** tight budgets see free counselling (Budgetberatung Schweiz, Schuldenberatung Schweiz), never
   offers of credit; portfolio and goal modules say they're not advice.
 - Any module can be **pinned to the e-banking dashboard** as a declarative widget (`POST /dashboards/{id}/widgets`).
@@ -178,6 +189,7 @@ docker compose up -d --build
 | `app/memory.py` | Memories: derived from data and profile, the customer's edits, own and imported memories, import parsing |
 | `app/llm.py` | Apertus: headline and free-text interpretation, number guard, fallbacks |
 | `app/slots.py` | Number slots: the figures each piece and the headline may mention, as placeholders, and the check |
+| `app/calc.py` | Calculations Apertus writes with placeholders (`{= a + b}`), checked and computed exactly by the bank |
 | `app/pieces.py` | The puzzle pieces: what each is about, its role, its links to other pieces (for the composer and Apertus) |
 | `app/compose.py` | Composes a page around what was clicked: rules, then Apertus (checked), see "Puzzle" above |
 | `app/main.py` | FastAPI: `/api/room`, `/api/onboarding`, `/api/profile`, `/api/events`, `/api/suggestions/{id}`, `/api/narrative`, `/api/chat`, `/api/compose` |

@@ -11,6 +11,7 @@ import unittest
 from datetime import date, timedelta
 
 from app import adapt, chat, llm, memory, profile as profiles
+from app import slots as number_slots
 from app.adapt import apply_events, resolve, room_layout, suggestions
 from app.insights import GOAL_LEVERS, _add_months, build_facts, categorise, parse_chf_amount, plan_goal, status_of, target_alerts
 from app.layout import build_layout
@@ -586,8 +587,9 @@ class ChatGuardrails(unittest.TestCase):
         f = build_facts(raw_customer(), TODAY)
         slots = chat.chat_slots(f, "A jacket for 80 francs?")
         month = [m for m in f["months"] if not m["partial"]][-1]
-        key = f"kept_{month['month'].replace('-', '_')}"
+        key = "kept_m1"  # named by recency: m1 = the last full month
         self.assertIn(key, slots)
+        self.assertIn(number_slots._month(month["month"]), slots[key].means)
         filled = chat._fill({"key": f"You kept {{{key}}}.", "body": "Jacket: {asked_1}.", "step": None,
                              "memories_used": [], "remember": []}, slots)
         self.assertIn(slots[key].value, filled["key"])

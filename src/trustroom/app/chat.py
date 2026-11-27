@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import llm, memory, slots as number_slots
+from . import calc, llm, memory, slots as number_slots
 from .profile import tone_of
 from .insights import _fmt_chf, _fmt_day, _d
 
@@ -336,7 +336,7 @@ async def _exact_reply(exact: dict, question: str, intent: str | None) -> dict:
 
 
 # --- Number slots for the chat --------------------------------------------------------------------------
-# Apertus sees every figure with a name and its meaning, but writes only the name ({kept_2026_07}); the code fills
+# Apertus sees every figure with a name and its meaning, but writes only the name ({kept_m2}); the code fills
 # in the value. So a correct figure can't end up next to the wrong month or account (see slots.py).
 
 def _slug(text: str) -> str:
@@ -348,30 +348,34 @@ def chat_slots(f: dict, question: str, calm: bool = False) -> number_slots.Slots
     out: number_slots.Slots = {}
     for piece_id in ("money_left", "kpis", "goals", "dream", "mortgage", "performance"):  # the pieces' own names
         out |= number_slots.for_piece(piece_id, f)
-    for m in [x for x in f["months"] if not x["partial"]][-6:]:
-        k, label = m["month"].replace("-", "_"), number_slots._month(m["month"])
-        out[f"in_{k}"] = Slot(_fmt_chf(m["income"]), f"Money in, {label}")
-        out[f"out_{k}"] = Slot(_fmt_chf(m["spending"]), f"Money out (spending), {label}")
-        out[f"kept_{k}"] = Slot(_fmt_chf(m["net"]), f"Money kept (in minus out), {label}")
+    # Named by how recent they are (m1 = the last full month), so "the last three months" is simply m1, m2 and m3.
+    recent = [x for x in f["months"] if not x["partial"]][-6:]
+    for m in recent:  # oldest first: tried newest first, live tests picked the wrong months more often
+        ago = len(recent) - recent.index(m)  # 1 = the last full month
+        k = f"m{ago}"
+        label = number_slots._month(m["month"]) + (" (the last full month)" if ago == 1 else f" ({ago} full months ago)")
+        out[f"in_{k}"] = Slot(number_slots._chf(m["income"]), f"Money in, {label}")
+        out[f"out_{k}"] = Slot(number_slots._chf(m["spending"]), f"Money out (spending), {label}")
+        out[f"kept_{k}"] = Slot(number_slots._chf(m["net"]), f"Money kept (in minus out), {label}")
     k = f.get("kpis") or {}
     if k.get("liquidity") and k.get("avg_monthly_spending_3m"):  # "how long would my money last?" (sabbatical, job loss)
         months = int(k["liquidity"] // k["avg_monthly_spending_3m"])  # whole months: "4,9" vs "4.9" across languages
         out["months_money_lasts"] = Slot(str(months),
                                          "Full months the money on all accounts would last without any income, at the usual "
                                          "spending of the last three months (pension savings not counted)")
-        out["spending_per_month_3m"] = Slot(_fmt_chf(k["avg_monthly_spending_3m"]), "Usual spending per month (last three months)")
+        out["spending_per_month_3m"] = Slot(number_slots._chf(k["avg_monthly_spending_3m"]), "Usual spending per month (last three months)")
     if f.get("fixed_monthly"):
-        out["fixed_costs_per_month"] = Slot(_fmt_chf(f["fixed_monthly"]),
+        out["fixed_costs_per_month"] = Slot(number_slots._chf(f["fixed_monthly"]),
                                             "Fixed costs per month in total (rent, insurance, subscriptions)")
     for a in f["accounts"]:
-        out[f"balance_{_slug(a['name'])}"] = Slot(_fmt_chf(a["balance"]), f"Balance of {a['name']} today")
+        out[f"balance_{_slug(a['name'])}"] = Slot(number_slots._chf(a["balance"]), f"Balance of {a['name']} today")
     for i, u in enumerate(f["upcoming_30"][:6], start=1):
-        out[f"bill_{i}_amount"] = Slot(_fmt_chf(u["amount"]), f"Amount of the payment to {u['payee']}")
+        out[f"bill_{i}_amount"] = Slot(number_slots._chf(u["amount"]), f"Amount of the payment to {u['payee']}")
         out[f"bill_{i}_date"] = Slot(_fmt_day(u["due_date"]), f"Due date of the payment to {u['payee']}")
     for r in f["categories"]["last_month"]["rows"][:6]:
-        out[f"last_month_{_slug(r['category'])}"] = Slot(_fmt_chf(r["total"]), f"{r['category']}, last month")
+        out[f"last_month_{_slug(r['category'])}"] = Slot(number_slots._chf(r["total"]), f"{r['category']}, last month")
     for r in f["categories"]["last_3_months"]["rows"][:6]:
-        out[f"avg_month_{_slug(r['category'])}"] = Slot(_fmt_chf(r["monthly_avg"]), f"{r['category']}, average per month (last 3 months)")
+        out[f"avg_month_{_slug(r['category'])}"] = Slot(number_slots._chf(r["monthly_avg"]), f"{r['category']}, average per month (last 3 months)")
     # Calm mode: only the single most important point, so the answer can't list them all.
     for i, a in enumerate([a for a in f["alerts"] if a["severity"] in ("urgent", "attention", "info")][:1 if calm else 4], start=1):
         out[f"point_{i}_title"] = Slot(a["title"], f"Open point {i} ({a['severity']})")
@@ -380,7 +384,12 @@ def chat_slots(f: dict, question: str, calm: bool = False) -> number_slots.Slots
             out[f"point_{i}_step"] = Slot(a["step"], f"The next step for open point {i}")
     ml = f["money_left"]
     for i, tok in enumerate(list(dict.fromkeys(re.findall(r"\d[\d'’.,]*", question)))[:5], start=1):
-        out[f"asked_{i}"] = Slot(tok.rstrip(".,"), "A figure the customer wrote in their message")
+        shown = tok.rstrip(".,")
+        money = re.search(r"(?:CHF|Fr\.?|SFr\.?)\s*" + re.escape(shown) + r"|" + re.escape(shown) + r"\s*(?:CHF|Fr\b|francs|Franken)",
+                          question, re.I)
+        exact = calc.value_of(shown)
+        out[f"asked_{i}"] = Slot(calc.Amount(shown, exact[0], "CHF" if money else "") if exact else shown,
+                                 "A figure the customer wrote in their message" + (" (an amount in CHF)" if money else ""))
         # Can they afford it? The code does the arithmetic, so the model only has to read it.
         try:
             price = float(re.sub(r"[’',]", "", tok.rstrip(".,")))
@@ -388,9 +397,9 @@ def chat_slots(f: dict, question: str, calm: bool = False) -> number_slots.Slots
             continue
         if f.get("payday") and 0 < price < 1_000_000:
             left = ml["after_bills"] - price
-            out[f"left_after_asked_{i}"] = Slot(_fmt_chf(left), f"AFTER the purchase of {tok.rstrip('.,')}: left until payday (after the bills)")
+            out[f"left_after_asked_{i}"] = Slot(number_slots._chf(left), f"AFTER the purchase of {tok.rstrip('.,')}: left until payday (after the bills)")
             if ml["days"]:
-                out[f"per_day_after_asked_{i}"] = Slot(_fmt_chf(left / ml["days"]),
+                out[f"per_day_after_asked_{i}"] = Slot(number_slots._chf(left / ml["days"]),
                                                        f"AFTER the purchase of {tok.rstrip('.,')}: left per day until payday")
     return out
 
@@ -451,6 +460,8 @@ _UNITS = {
             ("per day", "a day")),
     "month": (re.compile(r"\s*(?:per month|a month|each month|monthly|pro monat|im monat|monatlich|par mois|al mese)\b", re.I),
               ("per month", "a month", "monthly")),
+    "year": (re.compile(r"\s*(?:per year|a year|each year|yearly|annually|pro jahr|jährlich|par an|all'anno)\b", re.I),
+             ("per year", "a year", "yearly", "annual", "12 months", "12 full months", "that year")),
 }
 
 
@@ -459,12 +470,120 @@ def unit_mismatch(msg: dict, slots: number_slots.Slots) -> str | None:
     for text in (msg["key"], msg["body"], msg["step"] or ""):
         for m in number_slots.PLACEHOLDER.finditer(text):
             slot = slots.get(m.group(1))
-            if not slot:
+            if not slot or m.group(1).startswith("echo_"):  # the customer's own figure: their own unit
                 continue
             for unit, (pattern, words) in _UNITS.items():
-                if pattern.match(text, m.end()) and not any(w in slot.means.lower() for w in words):
+                if not pattern.match(text, m.end()):
+                    continue
+                if m.group(1).startswith(CALC_PREFIX):  # a calculation: its unit is known exactly
+                    if getattr(slot.value, "per", None) != unit:
+                        return f"the result of your calculation {slot.means.split(': ', 1)[-1]} is not an amount {words[0]}"
+                elif not any(w in slot.means.lower() for w in words):
                     return f"{{{m.group(1)}}} means \"{slot.means}\", not an amount {words[0]}"
     return None
+
+
+# --- Calculations: Apertus writes them, the bank computes them (calc.py) ----------------------------------
+
+CALC_PREFIX = "calc_"
+CALC_RULES = ("allowed: placeholders from <figures>, plain numbers, + - * / and brackets, at least one placeholder; "
+              "CHF only added to or taken from CHF, a plain number only multiplies or divides")
+_BRACED = re.compile(r"(CHF\s*)?\{([^{}]{1,%d})\}(\s*CHF\b)?" % calc.MAX_LENGTH)
+_PLAIN_NAME = re.compile(r"[a-z0-9_]+")
+
+
+def _in_words(expression: str, slots: number_slots.Slots) -> str:
+    """The calculation with each placeholder replaced by what it means: shown on hover, used in the correction."""
+    return re.sub(r"[A-Za-z_][A-Za-z0-9_]*", lambda m: f"[{slots[m.group(0)].means}]" if m.group(0) in slots else m.group(0),
+                  calc._normalise(expression))[:400]
+
+
+def expand_calcs(msg: dict, slots: number_slots.Slots) -> tuple[dict, number_slots.Slots, list[str]]:
+    """Every calculation in the message ({= a + b}, also written without "=") computed from the exact values and
+    replaced by a placeholder of its own (calc_1, …) whose value is the result. A calculation that breaks a rule is
+    replaced by an unknown placeholder, so every later check rejects it and it can never be shown as text.
+    Returns the message, the slots including the results, and the reasons for rejected calculations."""
+    values = {name: calc.value_of(s.value) for name, s in slots.items()}
+    means = {name: s.means for name, s in slots.items()}
+    out: number_slots.Slots = dict(slots)
+    errors: list[str] = []
+    seen: dict[str, str] = {}
+
+    def one(m: re.Match) -> str:
+        prefix, inner, suffix = m.group(1) or "", m.group(2), m.group(3) or ""
+        if _PLAIN_NAME.fullmatch(inner):
+            return m.group(0)  # an ordinary placeholder: handled as before
+        expression = calc._normalise(inner)
+        same = re.sub(r"\s+", "", expression)  # "{= a + b}" and "{=a+b}" are the same calculation
+        if same not in seen:
+            try:
+                result, unit, _ = calc.evaluate(expression, values)
+            except calc.CalcError as error:
+                errors.append(f"{{={expression}}}: {error}")
+                seen[same] = f"{CALC_PREFIX}rejected_{len(errors)}"  # not in the slots: always rejected
+            else:
+                name = f"{CALC_PREFIX}{sum(k.startswith(CALC_PREFIX) for k in out) + 1}"
+                value = calc.fmt(result, unit)
+                value.per = calc.per_unit(expression, means)
+                out[name] = number_slots.Slot(value, "Calculated by the bank: " + _in_words(expression, slots)
+                                              + (" (an average per month)" if value.per == "month" and "/" in expression else ""))
+                seen[same] = name
+        name = seen[same]
+        if name in out and str(out[name].value).startswith("CHF"):
+            prefix, suffix = "", ""  # "CHF {= a + b} CHF" with a result that already says CHF
+        return prefix + "{" + name + "}" + suffix
+
+    expanded = {k: (_BRACED.sub(one, v) if isinstance(v, str) and k in ("key", "body", "step") else v) for k, v in msg.items()}
+    return expanded, out, errors
+
+
+ECHO_PREFIX = "echo_"
+
+
+def echo_question(msg: dict, question: str, slots: number_slots.Slots) -> tuple[dict, number_slots.Slots]:
+    """Figures and number words the customer wrote themselves ("the last three months", "after 12 months") may be
+    repeated: each is turned into a placeholder of its own, so the strict checks accept it. Any other figure or number
+    word still counts as made up. Text inside placeholders is never touched."""
+    found = [m.group(0) for m in number_slots._NUMBER_WORD.finditer(question)]
+    found += [t.rstrip(".,") for t in re.findall(r"\d[\d'’.,]*", question)]
+    found = [x for x in dict.fromkeys(found) if x]
+    if not found:
+        return msg, slots
+    out = dict(slots)
+    names: dict[str, str] = {}
+
+    def name_for(text: str) -> str:
+        if text not in names:
+            names[text] = f"{ECHO_PREFIX}{len(names) + 1}"
+            out[names[text]] = number_slots.Slot(text, "Repeated from the customer's own message")
+        return names[text]
+
+    def swap(text: str | None) -> str | None:
+        if not text:
+            return text
+        for token in sorted(found, key=len, reverse=True):
+            word = token[0].isalpha()
+            pattern = (r"\b" + re.escape(token) + r"\b") if word else (r"(?<![\w'’.,])" + re.escape(token) + r"(?![\w'’]|[.,]\d)")
+            text = re.sub(r"\{[^{}]*\}|" + pattern,
+                          lambda m: m.group(0) if m.group(0).startswith("{") else "{" + name_for(m.group(0)) + "}",
+                          text, flags=re.I if word else 0)
+        return text
+
+    return msg | {k: swap(msg[k]) for k in ("key", "body", "step")}, out
+
+
+def _strip_raw(msg: dict) -> dict | None:
+    """The last line of defence: nothing in curly braces ever reaches the customer. Sentences that still contain
+    one are left out; if the key itself does, the message can't be shown (None)."""
+    def clean(text: str | None) -> str | None:
+        if not text or ("{" not in text and "}" not in text):
+            return text
+        kept = [x for x in re.split(r"(?<=[.!?])\s+", text) if "{" not in x and "}" not in x]
+        return " ".join(kept) or None
+    key = clean(msg["key"])
+    if not key:
+        return None
+    return msg | {"key": key, "body": clean(msg["body"]) or "", "step": clean(msg["step"])}
 
 
 def _fill(msg: dict, slots: number_slots.Slots) -> dict | None:
@@ -519,6 +638,13 @@ Switzerland. You help the customer understand their own money. Nothing they tell
    figure belongs, write its placeholder from <figures> exactly, in curly braces, e.g. {{left_until_payday}}. Pick the
    placeholder whose meaning matches what you say (the right month, the right account). If there is no placeholder for
    it, say it in words without a figure. The figures are listed with their values so you can reason with them.
+   Calculations: never calculate in your head, not even a simple sum. If the answer needs a sum, a difference, an
+   average or a share, write the calculation itself in curly braces starting with =, using placeholders and plain
+   numbers, e.g. {{= in_m1 + in_m2 + in_m3}}, {{= (kept_m1 + kept_m2 + kept_m3) / 3}} or {{= in_m1 * 80 / 100}}.
+   The bank computes it exactly and shows only the result. Allowed: + - * / and brackets. CHF can only be added to or
+   taken from CHF; plain numbers only multiply or divide. Monthly figures are named by how recent they are: m1 is the
+   last full month, m2 the one before, and so on; "the last three months" are m1, m2 and m3. A yearly amount from a
+   monthly one is {{= … * 12}}.
 3. No investment advice: never say whether to buy, sell or change investments. Never suggest loans or credit. If money
    is tight or debts come up, mention free counselling (Budgetberatung Schweiz, Schuldenberatung Schweiz).
 4. Style: {tone}
@@ -548,7 +674,8 @@ Question: "Can I afford a dinner out this weekend?"
 
 <check>
 Before you answer: exactly one JSON object in this shape? Key at most 15 words? No digit or number word outside a
-placeholder? Each placeholder means what your sentence says? No investment advice, no credit? Same language as the
+placeholder or a {{= …}} calculation? Each placeholder means what your sentence says? Every sum or average written as a
+calculation, not computed by you? No investment advice, no credit? Same language as the
 question?
 </check>
 
@@ -683,8 +810,11 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
     if not raw:
         return _message("Sorry, I couldn't reach Apertus just now.", "Please try again in a moment.", source="error")
     parsed = _parse(raw)
+    base_slots, calc_errors = slots, []
     if parsed:
         parsed = parsed | {"key": _tidy(parsed["key"]), "body": _tidy(parsed["body"]), "step": _tidy(parsed["step"])}
+        parsed, slots, calc_errors = expand_calcs(parsed, base_slots)  # {= a + b} computed by the bank
+        parsed, slots = echo_question(parsed, question, slots)  # the customer's own "three months" may be repeated
     msg = _fill(parsed, slots) if parsed else None
     if msg is None and parsed:  # figures copied exactly from the list: fine, no second round needed
         msg = _copies_only(parsed, slots, question)
@@ -692,21 +822,26 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
     if msg is None:  # one correction round, naming the problem precisely
         mismatch = unit_mismatch(parsed, slots) if parsed else None
         problem = ("your reply was not exactly one JSON object in the required format" if parsed is None else
+                   "these calculations can't be used: " + "; ".join(calc_errors) + f". {CALC_RULES}" if calc_errors else
                    f"{mismatch}; use the placeholder whose meaning matches your sentence" if mismatch else
                    "these figures are not in <figures>: " + ", ".join(loose_figures(parsed, slots, question) or ["?"]) +
-                   ". Do not calculate or estimate figures yourself. Replace each one with the listed placeholder that "
-                   "means it, or leave it out")
+                   ". Do not calculate or estimate figures in your head. Replace each one with the listed placeholder "
+                   "that means it, or with a calculation of placeholders such as {= a + b} that the bank computes, "
+                   "or leave it out")
         retry_raw = await _ask(system, history, [
             {"role": "assistant", "content": raw},
             {"role": "user", "content": f"Check: {problem}. Reply again, following all rules and the format exactly."}])
         retry = _parse(retry_raw)
+        retry_slots = base_slots
         if retry:
             retry = retry | {"key": _tidy(retry["key"]), "body": _tidy(retry["body"]), "step": _tidy(retry["step"])}
-        filled = (_fill(retry, slots) or _copies_only(retry, slots, question)) if retry else None
+            retry, retry_slots, _ = expand_calcs(retry, base_slots)
+            retry, retry_slots = echo_question(retry, question, retry_slots)
+        filled = (_fill(retry, retry_slots) or _copies_only(retry, retry_slots, question)) if retry else None
         if filled:
-            msg, parsed, corrected, checked = filled, retry, True, True
-        else:
-            parsed = retry or parsed
+            msg, parsed, slots, corrected, checked = filled, retry, retry_slots, True, True
+        elif retry:
+            parsed, slots = retry, retry_slots
     if msg is None:  # last resort: placeholders filled, direct figures only checked to exist in the data
         source = " ".join(s.value for s in slots.values()) + " " + question
         if parsed:
@@ -725,6 +860,10 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
         else:
             msg["note"] = "The figures in this answer exist in your data, but weren't checked for their place."
 
+    msg = _strip_raw(msg)  # nothing in curly braces ever reaches the customer
+    if msg is None:
+        return _message("Sorry, I couldn't put that into words properly.", "Please ask me again, maybe a bit differently.",
+                        source="error", suggestions=suggestions(f, profile))
     used = [known[i] for i in msg.get("memories_used", []) if i in known]
     memory.record_usage(profile, [m["id"] for m in used])
     existing = [m["text"] for m in memory.all_memories(f, profile)]

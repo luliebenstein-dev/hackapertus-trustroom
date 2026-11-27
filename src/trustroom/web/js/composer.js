@@ -14,6 +14,7 @@ let env = null; // { makeCtx(variant), nav(path), track(kind, extra), standard()
 let overlay = null;
 let trail = []; // the anchors the customer explored, for "Back"
 let request = 0; // newer requests win; older answers are dropped
+let pending = null; // aborts the requests of a page that was closed or left (a slow Apertus would block the browser's connections)
 
 export function initComposer(options) {
   env = options;
@@ -35,6 +36,8 @@ export const composeAttr = (piece, alert = null) => JSON.stringify(alert ? { pie
 
 export function closeComposition() {
   request += 1;
+  pending?.abort();
+  pending = null;
   overlay?.remove();
   overlay = null;
   trail = [];
@@ -44,6 +47,9 @@ export function closeComposition() {
 export async function openComposition(anchor, { back = false } = {}) {
   if (!env || !anchor || !getPiece(anchor.piece)) return;
   const id = ++request;
+  pending?.abort();
+  pending = new AbortController();
+  const signal = pending.signal;
   if (!back) trail.push(anchor);
   ensureOverlay();
   overlay.classList.add("busy");
@@ -53,7 +59,7 @@ export async function openComposition(anchor, { back = false } = {}) {
   const wantAi = env.llm();
   let composition;
   try {
-    composition = await api.compose({ ...body, ai: false });
+    composition = await api.compose({ ...body, ai: false }, { signal });
   } catch (error) {
     if (id === request) showError(error);
     return;
@@ -62,7 +68,7 @@ export async function openComposition(anchor, { back = false } = {}) {
   paint(composition, { pending: wantAi, keepScroll: false });
   if (!wantAi) return;
   try {
-    const better = await api.compose({ ...body, ai: true });
+    const better = await api.compose({ ...body, ai: true }, { signal });
     if (id === request && overlay) paint(better, { pending: false, keepScroll: true });
   } catch {
     if (id === request && overlay) paint(composition, { pending: false, keepScroll: true });
