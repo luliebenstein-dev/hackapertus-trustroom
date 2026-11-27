@@ -14,7 +14,7 @@ from .layout import MODULES, build_layout, engagement_norm
 from .profile import TOPICS, log, mode_of, now
 
 HALF_LIFE_DAYS = 21
-WEIGHTS = {"expand": 1.0, "trace": 1.5, "pin": 2.0, "toggle": 0.5, "add": 1.5}
+WEIGHTS = {"expand": 1.0, "trace": 1.5, "pin": 2.0, "toggle": 0.5, "add": 1.5, "compose": 1.0}
 DETAIL_REQUESTS_FOR_SUGGESTION = 3
 IGNORED_SESSIONS_FOR_SUGGESTION = 3
 

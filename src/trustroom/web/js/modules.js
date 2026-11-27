@@ -92,7 +92,7 @@ function actions(ctx) {
   if (ctx.mode === "simple") {
     const card = (a) => h("div", { class: `action-card sev-${a.severity}` },
       h("div", { class: "pill" }, iconEl(SEVERITY[a.severity].icon, 14), SEVERITY[a.severity].label),
-      h("h3", {}, a.title), h("p", {}, a.simple),
+      h("h3", {}, h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "actions", alert: a.id }), title: "See how this fits together" }, a.title)), h("p", {}, a.simple),
       a.action ? h("button", { class: "btn btn-primary btn-big", onclick: () => go(a) }, a.action.label, iconEl("arrow", 18)) : null);
     const first = items.slice(0, 3).map(card);
     const rest = items.slice(3);
@@ -103,7 +103,7 @@ function actions(ctx) {
       h("li", { class: `sev-${a.severity}` },
         h("span", { class: "sev-icon", html: icon(SEVERITY[a.severity].icon, 16) }),
         h("div", { class: "alert-main" },
-          h("div", { class: "alert-title" }, a.title),
+          h("div", { class: "alert-title" }, h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "actions", alert: a.id }), title: "See how this fits together" }, a.title)),
           h("div", { class: "muted small" }, ctx.mode === "detailed" ? `${a.simple} ${a.detail && a.detail !== a.title ? "· " + a.detail : ""}` : a.simple)),
         a.action ? h("button", { class: "btn btn-ghost btn-small", onclick: () => go(a) }, a.action.label) : null))),
   };

@@ -13,6 +13,7 @@ customer can never read or change another customer's profile.
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import date
 from pathlib import Path
@@ -23,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import adapt, bank, chat, llm, profile as profiles
+from . import compose as composer
 from .insights import build_facts, plan_goal
 from .layout import MODULES, build_layout
 
@@ -32,6 +34,7 @@ FACTS_TTL = 120  # seconds
 app = FastAPI(title="Adaptive TrustRoom")
 _facts_cache: dict[str, tuple[float, dict]] = {}
 _narrative_cache: dict[tuple, dict] = {}
+_compose_cache: dict[tuple, dict] = {}
 
 
 def _token(authorization: str | None) -> str:
@@ -203,6 +206,36 @@ async def narrative(authorization: str | None = Header(None)) -> dict:
     if key not in _narrative_cache:
         _narrative_cache[key] = await llm.narrate(facts, tone)
     return _narrative_cache[key]
+
+
+class Compose(BaseModel):
+    piece: str
+    alert: str | None = None
+    available: list[str] | None = None  # pieces the browser can render
+    designs: list[dict] = []  # designs the browser offers: [{id, label, mood, fits}]
+    standard: bool = False
+    ai: bool = False  # True: let Apertus arrange it (slower); False: the rule-based composition
+
+
+@app.post("/api/compose")
+async def compose_endpoint(body: Compose, authorization: str | None = Header(None)) -> dict:
+    """Fit the pieces together around what the customer clicked (see app/compose.py)."""
+    profile, facts = await _room(_token(authorization))
+    client_pieces = [p for p in body.available if isinstance(p, str)][:100] if body.available is not None else None
+    try:
+        base = composer.compose(body.piece, facts, profile, alert_id=body.alert, client_pieces=client_pieces,
+                                designs=body.designs, standard=body.standard)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+    if not (body.ai and llm.ENABLED):
+        return composer.public(base)
+    key = (facts["customer"]["id"], facts["today"], facts["status"], json.dumps(composer.public(base), sort_keys=True, ensure_ascii=False),
+           profile.get("tone"), json.dumps(composer.clean_designs(body.designs), sort_keys=True))
+    if key not in _compose_cache:
+        if len(_compose_cache) > 500:
+            _compose_cache.clear()
+        _compose_cache[key] = composer.public(await composer.refine(base, facts, profile, body.designs))
+    return _compose_cache[key]
 
 
 class Chat(BaseModel):

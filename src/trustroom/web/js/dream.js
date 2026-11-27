@@ -53,7 +53,7 @@ export function dream(ctx) {
     const vsDate = d.target_date && eta
       ? (eta <= d.target_date ? "in time for your date" : `${monthsBetween(d.target_date, eta)} months after your date`)
       : null;
-    outcome.replaceChildren(
+    outcome.replaceChildren(...[ // replaceChildren would print null as text: drop empties
       h("div", { class: "dream-eta main" },
         h("div", { class: "small eta-label" }, "With your plan"),
         h("div", { class: "dream-eta-value" }, eta ? month(eta, { long: true, year: true }) : "–"),
@@ -65,7 +65,7 @@ export function dream(ctx) {
       d.required_per_month ? h("div", { class: "dream-eta" },
         h("div", { class: "small eta-label" }, `To make it by ${month(d.target_date, { long: true, year: true })}`),
         h("div", { class: "dream-eta-value dim" }, chf(d.required_per_month, { round: true })),
-        h("div", { class: "small muted" }, "needed a month")) : null);
+        h("div", { class: "small muted" }, "needed a month")) : null].filter(Boolean));
     if (ctx.mode !== "simple") {
       const labels = d.projection.map((p) => month(p.month, { year: true }));
       chartHolder.replaceChildren(lineChart({
