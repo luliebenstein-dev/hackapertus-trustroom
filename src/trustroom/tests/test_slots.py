@@ -66,6 +66,9 @@ class Fill(unittest.TestCase):
         for text in ["{unknown} left.", "{Left} left.", "{left left.", "left} left.", "{ left } left.", "{{left}}"]:
             self.assertIsNone(slots.fill(text, self.S, 200), text)
 
+    def test_chf_written_after_an_amount(self):
+        self.assertEqual(slots.fill("You kept {left} CHF less.", self.S, 200), "You kept CHF 125 less.")
+
     def test_shape(self):
         self.assertIsNone(slots.fill(None, self.S, 200))
         self.assertIsNone(slots.fill(42, self.S, 200))

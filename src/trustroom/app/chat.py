@@ -480,7 +480,7 @@ def unit_mismatch(msg: dict, slots: number_slots.Slots) -> str | None:
     for text in (msg["key"], msg["body"], msg["step"] or ""):
         for m in number_slots.PLACEHOLDER.finditer(text):
             slot = slots.get(m.group(1))
-            if not slot or m.group(1).startswith(("echo_", "web_", "src_")):  # their own figure, or a cited source's
+            if not slot or m.group(1).startswith(("echo_", "web_", "src_", "quote_")):  # their own figure, or a quote
                 continue
             for unit, (pattern, words) in _UNITS.items():
                 if not pattern.match(text, m.end()):
@@ -585,33 +585,33 @@ def echo_question(msg: dict, question: str, slots: number_slots.Slots) -> tuple[
     return msg | {k: swap(msg[k]) for k in ("key", "body", "step")}, out
 
 
-WEB_PREFIX, SRC_PREFIX = "web_", "src_"
+SRC_PREFIX = "src_"
 
 
-def _canon(token: str) -> str:
-    """A figure in comparable form: "CHF 7'258" / "7 258" / "7,258" -> "7258"; "1,25 %" -> "1.25"."""
-    t = re.sub(r"(?i)chf|fr\.|%|\s|\u202f|[’']", "", token).rstrip(".")
-    if re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d+)?", t):
-        t = t.replace(",", "")
-    return t.replace(",", ".")
+# A quote from a web source, in «…», “…”, „…“ or "…" (at least a few words).
+_QUOTE = re.compile(r"«([^«»]{8,400})»|“([^“”]{8,400})”|„([^„“”]{8,400})[“”]|\"([^\"]{8,400})\"")
+QUOTE_PREFIX = "quote_"
 
 
-_WEB_FIGURE = re.compile(r"\{[^{}]*\}|(?:CHF\s?)?\d[\d'’.,]*\d(?:\s?%)?|(?:CHF\s?)?\d(?:\s?%)?")  # "0 %" too
+def _norm(text: str) -> str:
+    """Text for comparing a quote with its source: case, quote marks, dashes, spaces and ellipses don't matter."""
+    t = text.lower().replace("’", "'").replace("`", "'").replace("´", "'").replace("–", "-").replace("—", "-")
+    t = re.sub(r"[«»“”„\"]", "", t).replace("\u202f", " ").replace("\xa0", " ")
+    t = re.sub(r"\.{3}|…", " ", t)
+    return " ".join(t.split()).strip(" .,;:")
 
 
 def echo_web(msg: dict, results: list[dict] | None, slots: number_slots.Slots) -> tuple[dict, number_slots.Slots]:
-    """Figures from the web are allowed only if a found source contains them exactly. A sentence that cites a source
-    ("… CHF 7'258 [1].") may only use that source's figures; a sentence without a citation gets the number of the
-    source its figures come from added at the end (live, Apertus never wrote citations itself). Each figure becomes a
-    placeholder of its own (web_1, …), each citation too (src_1 = "[1]"), so the strict checks accept them. Any other
-    figure still counts as made up."""
+    """Facts from the web reach the customer only as exact quotes. Live, Apertus combined correct figures from the
+    sources into wrong statements ("CHF 7,258 or 20% of your income, whichever is lower") and wrote "zero road tax"
+    where the source said CHF 120. So a figure from the web must stand inside a quote («…») that appears word for word
+    in a found source; the quote becomes a placeholder of its own (quote_1, …) and the sentence cites that source.
+    A quote that is in no source is rejected. A figure outside a quote is not taken from the web (still made up)."""
     if not results:
         return msg, slots
-    texts = {r["n"]: f"{r['title']} {r['snippet']}" for r in results}
-    figures = {n: {_canon(x) for x in re.findall(r"\d[\d'’ \u202f.,]*\d|\d", t)} for n, t in texts.items()}
-    words = {n: {m.group(0).lower() for m in number_slots._NUMBER_WORD.finditer(t)} for n, t in texts.items()}
+    texts = {r["n"]: _norm(f"{r['title']} {r['snippet']}") for r in results}
     out = dict(slots)
-    names: dict[tuple[str, str], str] = {}
+    names: dict[str, str] = {}
 
     def name_for(prefix: str, value: str, means: str) -> str:
         if (prefix, value) not in names:
@@ -620,51 +620,33 @@ def echo_web(msg: dict, results: list[dict] | None, slots: number_slots.Slots) -
         return names[(prefix, value)]
 
     def swap(sentence: str) -> str:
-        cited = sorted({int(x) for x in re.findall(r"\[(\d)\]", sentence) if int(x) in texts})
-        pool = cited or sorted(texts)  # an explicit citation restricts the figures to that source
-        used: set[int] = set()
-        # A sentence about the customer's own figures ("over the last three months, {out_last_3m_avg}") gets no web
-        # citation for a mere number word; only a figure from the web makes it cite a source.
-        own = any(not n.startswith((ECHO_PREFIX, WEB_PREFIX, SRC_PREFIX, CALC_PREFIX)) and n in slots
-                  for n in number_slots.PLACEHOLDER.findall(sentence))
-        cite_words = not own
+        cited = [int(x) for x in re.findall(r"\[(\d)\]", sentence) if int(x) in texts]
+        pool = list(dict.fromkeys(cited + sorted(texts)))  # the cited source first, then the others
+        used: list[int] = []
 
-        def from_source(canon: str, word: bool) -> int | None:
-            return next((n for n in pool if canon in (words[n] if word else figures[n])), None)
-
-        def figure(m: re.Match) -> str:
-            token = m.group(0)
-            if token.startswith("{"):
-                return token
-            n = from_source(_canon(token), False)
+        def quote(m: re.Match) -> str:
+            inner = next(g for g in m.groups() if g).strip()
+            n = next((n for n in pool if _norm(inner) and _norm(inner) in texts[n]), None)
             if n is None:
-                return token
-            used.add(n)
-            return "{" + name_for(WEB_PREFIX, token, f"From the web ({results[n - 1]['domain']})") + "}"
+                return "{quote_not_in_any_source}"  # not a placeholder: every later check rejects it
+            if n not in used:
+                used.append(n)
+            return "{" + name_for(QUOTE_PREFIX, f"«{inner}»", f"Quoted word for word from {results[n - 1]['domain']}") + "}"
 
-        def word(m: re.Match) -> str:
-            n = from_source(m.group(0).lower(), True)
-            if n is None:
-                return m.group(0)
-            if cite_words:
-                used.add(n)
-            return "{" + name_for(WEB_PREFIX, m.group(0), f"From the web ({results[n - 1]['domain']})") + "}"
-
-        sentence = re.sub(r"\[(\d)\]", lambda m: "{" + name_for(SRC_PREFIX, m.group(0), "A source from the web") + "}"
-                          if int(m.group(1)) in texts else m.group(0), sentence)
-        sentence = _WEB_FIGURE.sub(figure, sentence)
-        sentence = number_slots._NUMBER_WORD.sub(word, number_slots.PLACEHOLDER.sub(lambda m: "\x00" + m.group(1) + "\x01", sentence))
-        sentence = sentence.replace("\x00", "{").replace("\x01", "}")
-        if used and not cited:  # the source the figures come from, added where the model left it out
-            marks = " ".join("{" + name_for(SRC_PREFIX, f"[{n}]", "A source from the web") + "}" for n in sorted(used))
+        sentence = _QUOTE.sub(quote, sentence)
+        if used:  # the quotes decide the citation; the model's own numbers go
+            sentence = re.sub(r"\s*\[\d\]", "", sentence)
+            marks = " ".join("{" + name_for(SRC_PREFIX, f"[{n}]", "A source from the web") + "}" for n in used)
             body, end = re.match(r"^(.*?)([.!?]*)$", sentence.rstrip(), re.S).groups()
-            sentence = f"{body} {marks}{end}"
-        return sentence
+            return f"{body} {marks}{end}"
+        # No quote: a citation stays (it adds no figure); figures in the sentence are checked as usual (rejected).
+        return re.sub(r"\[(\d)\]", lambda m: "{" + name_for(SRC_PREFIX, m.group(0), "A source from the web") + "}"
+                      if int(m.group(1)) in texts else m.group(0), sentence)
 
     def swap_text(text: str | None) -> str | None:
         if not text:
             return text
-        return " ".join(swap(x) for x in re.split(r"(?<=[.!?])\s+", text))
+        return " ".join(swap(x) for x in re.split(r"(?<=[.!?»”\"])\s+(?=[A-ZÄÖÜ«“„\"])", text))
 
     return msg | {k: swap_text(msg[k]) for k in ("key", "body", "step")}, out
 
@@ -693,7 +675,7 @@ def keep_checked(msg: dict, slots: number_slots.Slots) -> tuple[dict | None, boo
         for sentence in re.split(r"(?<=[.!?])\s+", text):
             filled = number_slots.fill(sentence, slots, 2000)
             probe = {"key": sentence, "body": "", "step": None}
-            if filled is None or unit_mismatch(probe, slots) or month_mismatch(probe, slots):
+            if filled is None or unit_mismatch(probe, slots) or month_mismatch(probe, slots) or NO_WEB_CLAIM.search(sentence):
                 dropped = True
                 continue
             kept.append(filled)
@@ -895,6 +877,7 @@ def _parse(raw: str) -> dict | None:
         "step": " ".join(step.split())[:320] if isinstance(step, str) and step.strip() else None,
         "memories_used": [m for m in data.get("memories_used") or [] if isinstance(m, str)][:6],
         "remember": [r for r in data.get("remember") or [] if isinstance(r, str)][:2],
+        "quotes": [q.strip() for q in data.get("quotes") or [] if isinstance(q, str) and re.fullmatch(r"\s*\d\.\d{1,2}\s*", q)][:3],
     }
 
 
@@ -952,9 +935,6 @@ def _situation(f: dict, question: str = "") -> str:
 
 
 MAX_CORRECTIONS = 2
-# Intents whose fixed answer is about the customer's own figures; a general question about the topic ("How big should
-# an emergency fund be?") gets the general answer from the web instead, with their own figures alongside.
-WEB_FIRST = {"savings", "portfolio", "mortgage"}
 
 
 def _web_public(web: dict | None) -> dict | None:
@@ -970,11 +950,30 @@ def _prepare(raw: str, base_slots: number_slots.Slots, question: str,
     parsed = _parse(raw)
     if not parsed:
         return None, base_slots, []
-    parsed = parsed | {"key": _tidy(parsed["key"]), "body": _tidy(parsed["body"]), "step": _tidy(parsed["step"])}
+    parsed = parsed | {k: _unwrap(_tidy(parsed[k])) for k in ("key", "body", "step")}
     parsed, slots, errors = expand_calcs(parsed, base_slots, question)  # {= a + b} computed by the bank
     parsed, slots = echo_question(parsed, question, slots)  # the customer's own "three months" may be repeated
     parsed, slots = echo_web(parsed, web, slots)  # a figure from a cited web source, exactly as it stands there
     return parsed, slots, errors
+
+
+def _unwrap(text: str | None) -> str | None:
+    """"{150'000}" is a figure the model wrote in braces, not a placeholder: it is checked like any written figure."""
+    return re.sub(r"\{\s*((?:CHF\s?)?-?\d[\d'’ .,]*%?)\s*\}", r"\1", text) if text else text
+
+
+# Apertus claiming it can't search, while the bank did search for it (live: "I can't search the web myself, but …").
+NO_WEB_CLAIM = re.compile(r"(can(?:no|')t|cannot|unable to|not able to|don't have|do not have|no)\s+(?:\w+\s+){0,3}"
+                          r"(search|browse|google|internet|web access|look (?:it )?up)|kein\w*\s+(?:\w+\s+){0,2}"
+                          r"(internet|web|such\w*|zugriff)|nicht\s+(?:\w+\s+){0,3}(im internet|suchen|nachschauen|googeln)"
+                          # sentences about its own rules (live: "I cannot provide figures myself")
+                          r"|(can(?:no|')t|cannot|not allowed to|unable to)\s+(?:\w+\s+){0,2}(provide|give|write|calculate|state)\s+"
+                          r"(?:\w+\s+){0,2}(figures|numbers|amounts)|placeholder|darf\s+(?:\w+\s+){0,3}keine\s+zahlen"
+                          r"|kann\s+(?:\w+\s+){0,3}keine\s+zahlen"
+                          # live: "Ich kann keine aktuellen Preise aus dem Internet holen", "No figures were written"
+                          r"|\b(kann|können)\b[^.]{0,40}\b(nicht|kein\w*)\b[^.]{0,40}\b(internet|web)\b"
+                          r"|\b(can(?:no|')t|cannot|unable to)\b[^.]{0,40}\b(internet|web|online)\b"
+                          r"|no (?:figures|numbers) (?:were|are|was) (?:written|given)|the answer uses", re.I)
 
 
 def _month_hint(question: str, slots: number_slots.Slots) -> str:
@@ -998,8 +997,11 @@ def _problem(parsed: dict | None, slots: number_slots.Slots, calc_errors: list[s
     mismatch = unit_mismatch(parsed, slots) or month_mismatch(parsed, slots)
     if mismatch:
         return f"{mismatch}; use the placeholder whose meaning matches your sentence" + hint
-    unknown = [n for t in (parsed["key"], parsed["body"], parsed["step"] or "") for n in number_slots.PLACEHOLDER.findall(t)
-               if n not in slots]
+    texts = (parsed["key"], parsed["body"], parsed["step"] or "")
+    if any("{quote_not_in_any_source}" in t for t in texts):
+        return ("a quote you wrote is not word for word in any source in <web>. Copy the sentence exactly as it stands "
+                "there, inside «…», or leave the figure out")
+    unknown = [n for t in texts for n in number_slots.PLACEHOLDER.findall(t) if n not in slots]
     if unknown:
         return ("these placeholders don't exist or the calculation was rejected: " + ", ".join("{" + n + "}" for n in unknown[:5])
                 + ". Use only placeholders from <figures>" + hint)
@@ -1007,8 +1009,9 @@ def _problem(parsed: dict | None, slots: number_slots.Slots, calc_errors: list[s
             + ". Never write a figure, not even one from the list and never one you calculated in your head. "
             "Replace each one with the placeholder from <figures> that means it, or with a calculation of "
             "placeholders such as {= a + b} that the bank computes, or leave it out" + hint
-            + (". A figure from <web> must be written exactly as in its source, in a sentence ending with that "
-               "source's number, e.g. [1]" if web else ""))
+            + (". Never write a figure from <web> yourself: put the id of the sentence that states it into \"quotes\" "
+               "(e.g. [\"1.2\"]); the bank shows that sentence word for word. If no source gives the figure for their "
+               "case (e.g. their own tax), answer without a figure" if web else ""))
 
 
 OTHER_PERIOD = re.compile(
@@ -1037,15 +1040,21 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
     # Reliability first: a question we can answer exactly gets the exact answer. Apertus answers everything else.
     if exact["text"] and intent == "spending" and not _category_in(question) and asks_other_period(question, f):
         exact = {"text": None, "links": exact["links"]}  # a period the fixed answer doesn't cover: Apertus with the totals
-    # General knowledge (laws, limits, how things work): a web search without any customer data (websearch.py).
-    web = None
-    if (intent is None or intent in WEB_FIRST) and websearch.ENABLED and llm.ENABLED and profile.get("ui", {}).get("web_search", True):
+    # General knowledge (laws, limits, prices, current rates): a web search without any customer data (websearch.py).
+    # When Apertus decides a search is needed, it wins over a fixed answer: live, "Was kostet ein Tesla Model Y?" got
+    # the fixed goal answer and "Steuern … mit 84500 Lohn" the payday answer, because of a keyword ("Tesla", "Lohn").
+    web, web_status = None, "not_needed"
+    web_allowed = profile.get("ui", {}).get("web_search", True)
+    if websearch.ENABLED and llm.ENABLED and not web_allowed and websearch.EXPLICIT.search(question):
+        web_status = "off"
+    elif websearch.ENABLED and llm.ENABLED and web_allowed and websearch.worth_asking(question):
         query = await websearch.plan_query(question, f)
         found = await websearch.search(query, "de" if NON_ENGLISH.search(question) else "en") if query else []
         if found:
-            web = {"query": query, "results": found}
-            if intent in WEB_FIRST:
-                exact = {"text": None, "links": exact["links"]}  # the general answer, with their own figures alongside
+            web, web_status = {"query": query, "results": found}, "found"
+            exact = {"text": None, "links": exact["links"]}  # the general answer, with their own figures alongside
+        elif query:
+            web_status = f'nothing:{query}'
     if exact["text"]:
         return await _exact_reply(exact, question, intent)
 
@@ -1064,7 +1073,14 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
         memories="\n".join(f"- [{m['id']}] {m['text']}" for m in picked) or "(none yet)")
     if web:
         system += websearch.WEB_RULES + "\n<web>\n" + websearch.prompt_block(web["query"], web["results"]) + "\n</web>"
+    else:
+        system += websearch.status_note(web_status, websearch.ENABLED)
     web_results = web["results"] if web else None
+    options = websearch.quote_options(web_results) if web else {}
+
+    def quotes_of(m: dict | None) -> list[dict]:
+        """The source sentences Apertus picked, word for word (their figures never pass through its own wording)."""
+        return [options[i] for i in dict.fromkeys((m or {}).get("quotes") or []) if i in options]
     history = [{"role": m["role"], "content": str(m["content"])[:1500]} for m in messages[-8:]
                if m.get("role") in ("user", "assistant") and m.get("content")]
 
@@ -1074,12 +1090,20 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
     base_slots = slots
     parsed, slots, calc_errors = _prepare(raw, base_slots, question, web_results)
     msg = _fill(parsed, slots) if parsed else None  # figures copied from the list are not accepted: their place is unknown
+    claims_no_web = bool(msg and NO_WEB_CLAIM.search(_all_text(msg)))
+    if claims_no_web:
+        msg = None
     corrected, conversation = False, [{"role": "assistant", "content": raw}]
     unreadable = parsed is None  # the last reply wasn't one JSON object; `parsed` stays the last readable one
     for _ in range(MAX_CORRECTIONS):  # correction rounds, each naming the problem precisely
         if msg is not None:
             break
-        check = {"role": "user", "content": f"Check: {_problem(None if unreadable else parsed, slots, calc_errors, question, bool(web))}. "
+        problem = (("you wrote about what you can't do (search the web, give figures). Don't: the bank DID search the web "
+                    "for you, the results are in <web>. Answer from them and put the ids of the sentences you rely on into "
+                    "\"quotes\"; if no source gives a figure for their case, answer without one") if claims_no_web and web else
+                   ("you wrote about what you can't do or about your rules (figures, placeholders, the web). Don't talk "
+                    "about that: just answer the question with the placeholders you have") if claims_no_web else _problem(None if unreadable else parsed, slots, calc_errors, question, bool(web)))
+        check = {"role": "user", "content": f"Check: {problem}. "
                                             "Reply again, following all rules and the format exactly."}
         retry_raw = await _ask(system, history, conversation + [check])
         conversation += [check, {"role": "assistant", "content": retry_raw}]
@@ -1092,6 +1116,9 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
         unreadable = False
         parsed, slots, calc_errors = retry, retry_slots, retry_errors
         msg = _fill(parsed, slots)
+        claims_no_web = bool(msg and NO_WEB_CLAIM.search(_all_text(msg)))
+        if claims_no_web:
+            msg = None
         corrected = msg is not None
     checked = msg is not None
     if msg is None:  # last resort: keep only the sentences whose figures are all checked; never show an unchecked one
@@ -1105,6 +1132,18 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
                                           question, slots)
             parsed, slots = echo_web(parsed, web_results, slots)
         msg, dropped = keep_checked(parsed, slots)
+        if msg is None and web and quotes_of(parsed):  # its own words failed the checks, its picks are real sentences
+            german = bool(NON_ENGLISH.search(question))
+            return _message("Das sagen die Quellen." if german else "Here is what the sources say.", "", source="apertus", intent=intent, checked=True,
+                            suggestions=suggestions(f, profile), web=_web_public(web), quotes=quotes_of(parsed))
+        if msg is None and web:  # sources exist, but no figure could be checked: say so, point to them
+            german = bool(NON_ENGLISH.search(question))
+            return _message("Ich habe Quellen gefunden, kann die Zahlen daraus aber nicht sicher genug wiedergeben." if german
+                            else "I found sources, but I couldn't check the figures well enough to quote them.",
+                            "Schau dir die Quellen unten an; die Bank hat für dich gesucht." if german
+                            else "Have a look at the sources below; they come from the search the bank ran for you.",
+                            source="apertus", intent=intent, checked=False, suggestions=suggestions(f, profile),
+                            web=_web_public(web))
         if msg is None:
             return _message("I can't answer that reliably yet.",
                             "I couldn't check every figure of my answer against your data, and I'd rather not guess. "
@@ -1126,6 +1165,7 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
                 if 3 < len(r.strip()) <= 160 and "{" not in r and not _same_memory(r, existing)
                 and llm.numbers_are_grounded(r, question)]  # never bank figures, only what the customer said
     extra = {"checked": checked, "corrected": corrected, "figures": figures_in(_all_text(msg), slots), "web": _web_public(web),
+             "quotes": quotes_of(msg),
              "memories_used": [{"id": m["id"], "text": m["text"]} for m in used], "remember": remember}
     if msg.get("note"):
         extra["note"] = msg["note"]

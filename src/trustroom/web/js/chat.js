@@ -97,6 +97,9 @@ export function renderChat(opts) {
           m.memories_used.map((mem) => h("button", { class: "mem-chip", type: "button", title: "Open your memories", onclick: () => opts.openMemory?.() }, mem.text))) : null,
         m.links?.length ? h("div", { class: "bubble-links" }, m.links.map((l) =>
           h("button", { class: "btn btn-ghost btn-small", onclick: () => { opts.track("trace", { module: "chat" }); opts.nav(l.path); } }, iconEl("list", 14), l.label))) : null,
+        m.quotes?.length ? h("div", { class: "bubble-quotes" }, m.quotes.map((q) =>
+          h("blockquote", { class: "web-quote" }, h("span", {}, `«${q.text}»`),
+            h("a", { href: q.url, target: "_blank", rel: "noopener noreferrer", class: "web-quote-src" }, `${q.domain} [${q.n}]`)))) : null,
         m.web?.sources?.length ? h("div", { class: "bubble-web" },
           h("div", { class: "web-query" }, iconEl("search", 13), " Searched the web for ", h("b", {}, `“${m.web.query}”`),
             h("span", { class: "muted" }, " · nothing personal was sent")),

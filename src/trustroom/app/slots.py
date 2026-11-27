@@ -310,7 +310,7 @@ def for_headline(facts: dict) -> Slots:
 PLACEHOLDER = re.compile(r"\{([a-z0-9_]+)\}")
 _FIGURE = re.compile(r"[\d{}%‰]")  # \d includes every Unicode digit
 _NUMBER_WORD = re.compile(
-    r"\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
+    r"\b(zero|null|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|"
     r"eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundreds?|thousands?|millions?|"
     r"billions?|dozens?|half|halves|quarter|quarters|twice|triple|percent|per\s?cent|"
     r"zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|hundert|tausend|million(en)?|milliarde(n)?|"
@@ -334,7 +334,8 @@ def fill(value, slots: Slots, limit: int) -> str | None:
     rest = PLACEHOLDER.sub(" ", text)
     if _FIGURE.search(rest) or _NUMBER_WORD.search(rest):
         return None
-    return PLACEHOLDER.sub(lambda m: slots[m.group(1)].value, text)
+    out = PLACEHOLDER.sub(lambda m: slots[m.group(1)].value, text)
+    return re.sub(r"(CHF\s?-?\d[\d'’.,]*)\s+(?:CHF|Fr\.|Franken|francs)(?!\w)", r"\1", out)  # "{x} CHF" with x = "CHF 255"
 
 
 def for_prompt(slots: Slots) -> list[dict]:
