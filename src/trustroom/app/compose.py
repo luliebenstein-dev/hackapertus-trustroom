@@ -22,7 +22,7 @@ import re
 from . import llm
 from .chat import _context
 from .pieces import PIECES, available
-from .profile import STANDARD, mode_of
+from .profile import STANDARD, mode_of, tone_of
 
 MAX_PIECES = 4
 DEEPER = {"simple": "balanced", "balanced": "detailed", "detailed": "detailed"}
@@ -211,7 +211,7 @@ async def refine(base: dict, facts: dict, profile: dict, designs: list | None) -
     catalogue = [{"id": p, "title": _title(p, facts), "about": PIECES[p].about} for p in [anchor] + pool]
     design_list = [{k: d[k] for k in ("id", "label", "mood")} for d in clean_designs(designs)]
     context = json.dumps(_context(facts), ensure_ascii=False)
-    tone = llm.TONE_GUIDE.get(profile.get("tone", "factual"), llm.TONE_GUIDE["factual"])
+    tone = llm.TONE_GUIDE[tone_of(profile)]
     focus = f"The customer clicked “{base['title']}” (piece “{anchor}”)." + (
         f" It is about this open point: {base['intro']}" if base.get("alert") else "")
     schema = ('{"pieces": ["<ids, the clicked piece first, 2 to ' + str(MAX_PIECES) + ' in total>"], '

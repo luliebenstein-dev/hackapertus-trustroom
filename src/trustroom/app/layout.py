@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .profile import TOPICS, mode_of
+from .profile import TOPICS, mode_of, tone_of
 
 
 @dataclass(frozen=True)
@@ -159,7 +159,7 @@ def build_layout(profile: dict, facts: dict) -> dict:
             sections.append({"id": sec, "label": label})
     sections.sort(key=lambda x: x["id"] != "overview")
     return {
-        "mode": mode, "detail": detail, "tone": profile.get("tone", "factual"),
+        "mode": mode, "detail": detail, "tone": tone_of(profile),
         "modules": shown, "more": more, "sections": sections,
         "hidden": [{"id": i, "title": MODULES[i].title} for i in MODULES if i in hidden and i in candidates],
         "unavailable": [{"id": i, "title": MODULES[i].title} for i in unavailable],

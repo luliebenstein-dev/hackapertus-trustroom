@@ -19,7 +19,7 @@ import uuid
 
 from .insights import _fmt_chf, _fmt_day, _d
 from .layout import MODULES, engagement_norm
-from .profile import TOPICS, mode_of, now
+from .profile import TOPICS, mode_of, now, tone_of
 
 ASSET_CLASS_EN = {"Aktien": "equities", "Obligationen": "bonds", "Immobilien": "real estate",
                   "Rohstoffe": "commodities", "Liquidität": "cash", "Edelmetalle": "precious metals"}
@@ -108,7 +108,7 @@ def derived(facts: dict, profile: dict) -> list[dict]:
     if profile.get("onboarded"):
         view = {"simple": "a calm, simple view", "balanced": "a clear overview with key numbers",
                 "detailed": "all the details and charts"}[mode_of(profile.get("detail", 0.5))]
-        tone = {"reassuring": "calm and simple", "factual": "short and factual", "expert": "precise"}.get(profile.get("tone"), "")
+        tone = {"reassuring": "calm and simple", "factual": "short and factual", "expert": "precise"}.get(tone_of(profile), "")
         add("you:view", "you", "Preferences", f"You prefer {view}, and words that are {tone}.")
         if profile.get("focus"):
             add("you:topics", "you", "Preferences",

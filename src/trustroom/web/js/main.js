@@ -31,7 +31,7 @@ let standard = false; // showing the standard (non-personal) view
 let chatEl = null; // kept across renders so the conversation stays
 
 const TOPICS = { month: "Getting through the month", cushion: "Building a safety cushion", goal: "Saving for something special", spending: "Understanding where my money goes", invest: "My investments", mortgage: "My mortgage and home" };
-const TONES = { reassuring: "Calm and simple", factual: "Short and factual", expert: "Precise" };
+// No separate tone setting: the wording follows the answers about knowledge and losses (app/profile.py, tone_of).
 const SIMPLE_BUILT_IN = new Set(["status", "actions", "money_left", "upcoming", "support"]); // part of the simple page itself
 
 document.body.classList.add(`frame-${params.get("mode") || "fullpage"}`);
@@ -438,9 +438,6 @@ function renderSettings() {
         h("div", { class: "seg small-seg" }, [["on_demand", "Only when needed"], ["weekly", "Weekly"], ["daily", "On changes"]].map(([id, label]) =>
           h("button", { class: p.checkin?.rhythm === id ? "on" : "", onclick: () => refreshLayout(api.patch({ rhythm: id }), "Saved") }, label)))),
       h("button", { class: "btn btn-ghost btn-small", onclick: () => { settingsOpen = false; standard = true; section = "overview"; render(); } }, iconEl("grid", 14), "Show the standard view")),
-    section_("Tone",
-      h("div", { class: "seg wide-seg" }, Object.entries(TONES).map(([id, label]) =>
-        h("button", { class: id === p.tone ? "on" : "", onclick: () => { narrative = null; refreshLayout(api.patch({ tone: id })).then(loadNarrative); } }, label)))),
     section_("Topics that come first",
       h("div", { class: "chips" }, Object.entries(TOPICS).map(([id, label]) =>
         h("button", { class: `chip ${p.focus.includes(id) ? "on" : ""}`, onclick: () => refreshLayout(api.patch({ focus: p.focus.includes(id) ? p.focus.filter((x) => x !== id) : [...p.focus, id] })) },

@@ -150,6 +150,27 @@ def set_complexity(profile: dict, facts: dict) -> None:
 
 # --- Profile life cycle --------------------------------------------------------------------------------
 
+# There is no separate tone choice (one style choice, as in the design system): the wording follows the
+# customer's answers about financial terms and about losses (spec §3a), not a setting of its own.
+TONE_BY_MODE = {"simple": "reassuring", "balanced": "factual", "detailed": "expert"}  # profiles without dimensions
+
+
+def tone_of(profile: dict) -> str:
+    """The wording for this profile: from literacy and loss sensitivity; by view level for old-style profiles."""
+    if "dimensions" in profile:
+        return derived_tone(profile)
+    return TONE_BY_MODE[mode_of(float(profile.get("detail", 0.5)))]
+
+
+def set_view(profile: dict, view: str) -> bool:
+    """The customer picks calm / overview / deep: a stated depth (spec §1, Q1). True when the view changed."""
+    if view not in VIEWS or "dimensions" not in profile:
+        return False
+    before = mode_of(profile.get("detail", 0.5))
+    set_stated(profile, "depth", ANSWER_VALUES["depth"][VIEWS[view]], f"You chose the {view} view")
+    return mode_of(profile["detail"]) != before
+
+
 def suggested_from_data(facts: dict) -> dict:
     """Hints for Q1, Q5 and Q6 only (spec §1): shown as 'suggested from your accounts', never pre-ticked.
     Q2 (literacy) and Q4 (loss sensitivity) are never suggested from data."""
@@ -192,8 +213,7 @@ def apply_answers(profile: dict, answers: dict, interpretation: dict | None, acc
     answers = dict(answers)
     if "depth" not in answers and answers.get("view") in VIEWS:  # first-version answers
         answers["depth"] = VIEWS[answers["view"]]
-    if "literacy" not in answers and answers.get("tone") in TONES:
-        answers["literacy"] = {"reassuring": "low", "factual": "mid", "expert": "high"}[answers["tone"]]
+    answers.pop("tone", None)  # no tone answer: the wording follows literacy and loss sensitivity
     keys = {"depth": "depth", "literacy": "literacy", "time_budget": "time", "loss_sensitivity": "losses",
             "notification_tolerance": "contact"}
     for name, key in keys.items():
