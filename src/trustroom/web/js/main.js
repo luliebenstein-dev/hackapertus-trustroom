@@ -1,13 +1,16 @@
 // Adaptive TrustRoom: the page. Gets the customer from the e-banking, asks a few questions the first
-// time, then shows the view the backend arranged for this customer, plus a chat tab. It keeps learning.
+// time, then shows the view the backend arranged for this customer, plus Chat and Memory tabs.
 // There is no manual simple/balanced/detailed switch: the view is personal. "Standard view" shows the
 // same default view every customer would get, as a fallback if the personalisation got it wrong.
+// Layout: a slim status bar, then one section at a time (Overview, the goal, Spending, Wealth), each
+// packed on a 12-column grid without gaps, so there is little to scroll.
 
 import { api, setToken } from "./api.js";
 import { installTooltip } from "./charts.js";
 import { renderChat, resetChat } from "./chat.js";
-import { THEMES } from "./dream.js";
+import { dreamMini, THEMES } from "./dream.js";
 import { addWidget, connect, isEmbedded, logoutStandalone, navigate, standaloneLogin } from "./host.js";
+import { renderMemory } from "./memory.js";
 import { MODULES } from "./modules.js";
 import { startOnboarding } from "./onboarding.js";
 import { renderSimple } from "./simple.js";
@@ -20,7 +23,9 @@ let context = null;
 let room = null; // { profile, layout, standard_layout, facts, suggested, chat_suggestions, llm }
 let narrative = null;
 let settingsOpen = false;
-let tab = "room"; // "room" | "chat"
+// ?tab=chat|memory and ?section=goal|spending|wealth open a tab or section directly (demos, links).
+let tab = ["chat", "memory"].includes(params.get("tab")) ? params.get("tab") : "room"; // "room" | "chat" | "memory"
+let section = params.get("section") || "overview";
 let standard = false; // showing the standard (non-personal) view
 let chatEl = null; // kept across renders so the conversation stays
 
@@ -39,7 +44,7 @@ connect({
     const changed = !context || ctx.access_token !== context.access_token;
     context = ctx;
     if (changed) {
-      room = null; narrative = null; chatEl = null; tab = "room"; standard = false;
+      room = null; narrative = null; chatEl = null; tab = "room"; section = "overview"; standard = false;
       resetChat();
       load();
     }
@@ -71,6 +76,7 @@ function onboarded(result) {
   narrative = null;
   standard = false;
   tab = "room";
+  section = "overview";
   render();
   if (result.interpretation?.summary) toast(`Understood: ${result.interpretation.summary}`);
   track("session", { visible: room.layout.modules.map((m) => m.id) });
@@ -83,10 +89,7 @@ async function loadNarrative() {
   } catch {
     return; // the page works without it
   }
-  const sentence = root.querySelector(".sv-sentence");
-  if (sentence) sentence.textContent = narrative.text;
-  const statusBody = root.querySelector('[data-module="status"] .module-body');
-  if (statusBody) statusBody.replaceChildren(MODULES.status(moduleCtx()).body);
+  root.querySelectorAll(".sv-sentence, .sb-narrative").forEach((el) => { el.textContent = narrative.text; });
 }
 
 /** What the modules get. In the standard view: neutral tone, and nothing is learned from usage. */
@@ -98,23 +101,39 @@ function moduleCtx() {
   };
 }
 
+/** Fill 12-column rows in order without gaps: later cards move up into free space, the last card of a row stretches. */
+function pack(modules) {
+  const rest = [...modules];
+  const out = [];
+  while (rest.length) {
+    const row = [rest.shift()];
+    let used = row[0].size;
+    for (let i = 0; i < rest.length && used < 12;) {
+      if (used + rest[i].size <= 12) { used += rest[i].size; row.push(rest.splice(i, 1)[0]); } else i++;
+    }
+    if (used < 12) row[row.length - 1] = { ...row[row.length - 1], size: row[row.length - 1].size + 12 - used };
+    out.push(...row);
+  }
+  return out;
+}
+
 // --- Page --------------------------------------------------------------------------------------
 
 function render() {
   const f = room.facts;
-  const mode = standard ? room.standard_layout.mode : room.layout.mode;
-  document.body.dataset.mode = tab === "chat" ? "chat" : mode;
+  const layout = standard ? room.standard_layout : room.layout;
+  document.body.dataset.mode = tab === "room" ? layout.mode : tab;
 
   const tabButton = (id, label, ic) => h("button", { class: `tab ${tab === id ? "on" : ""}`, role: "tab", "aria-selected": tab === id ? "true" : "false",
-    onclick: () => { if (tab !== id) { tab = id; render(); } } }, iconEl(ic, 16), h("span", { class: "label" }, label));
+    onclick: () => { if (tab !== id) { tab = id; settingsOpen = false; render(); } } }, iconEl(ic, 16), h("span", { class: "label" }, label));
   const header = h("header", { class: "room-header" },
-    h("div", {},
+    h("div", { class: "room-id" },
       h("div", { class: "eyebrow" }, iconEl("shield", 14), " Your TrustRoom"),
-      h("div", { class: "room-title" }, tab === "chat" ? `Chat with your TrustRoom` : standard ? "Standard view" : `For ${f.customer.first_name}`)),
+      h("div", { class: "room-title" }, tab === "chat" ? "Chat" : tab === "memory" ? "Memory" : standard ? "Standard view" : `For ${f.customer.first_name}`)),
     h("div", { class: "header-actions" },
-      h("div", { class: "tabs", role: "tablist" }, tabButton("room", "My TrustRoom", "grid"), tabButton("chat", "Chat", "chat")),
+      h("div", { class: "tabs", role: "tablist" }, tabButton("room", "My TrustRoom", "grid"), tabButton("chat", "Chat", "chat"), tabButton("memory", "Memory", "memory")),
       tab === "room" ? h("button", { class: `std-toggle ${standard ? "on" : ""}`, title: standard ? "Back to my personal view" : "Show the standard view (the same for every customer)",
-        onclick: () => { standard = !standard; settingsOpen = false; render(); window.scrollTo(0, 0); } },
+        onclick: () => { standard = !standard; settingsOpen = false; section = "overview"; render(); window.scrollTo(0, 0); } },
         iconEl(standard ? "sparkle" : "grid", 16), h("span", { class: "label" }, standard ? "My view" : "Standard view")) : null,
       h("button", { class: "icon-btn", title: "Personalise", "aria-label": "Personalise", onclick: toggleSettings, html: icon("gear", 20) })));
 
@@ -125,37 +144,54 @@ function render() {
       nav: navigate, track: (kind, extra) => track(kind, extra),
     });
     content = [h("div", { class: "view-chat" }, chatEl)];
-  } else if (standard) {
+  } else if (tab === "memory") {
+    content = [h("div", { class: "view-memory" }, renderMemory({ nav: navigate, llm: room.llm }))];
+  } else if (!standard && layout.mode === "simple") {
+    const extra = layout.modules.filter((m) => !SIMPLE_BUILT_IN.has(m.id));
     content = [
-      h("div", { class: "std-banner" }, iconEl("info", 16),
-        h("span", {}, " You're seeing the standard view, the same for every customer. Your personal view is unchanged. "),
-        h("button", { class: "link", onclick: () => { standard = false; render(); } }, "Back to my view")),
-      h("main", { class: `grid mode-${room.standard_layout.mode}` }, room.standard_layout.modules.map((m) => card(m, { personal: false }))),
+      h("div", { id: "suggestions" }, renderSuggestions(layout.suggestions)),
+      renderSimple({ ...moduleCtx(), showSupport: layout.modules.some((m) => m.id === "support") }),
+      extra.length ? h("main", { class: "grid12 simple-extra" }, extra.map((m) => card({ ...m, size: 12 }, { personal: true }))) : null,
+      renderMore(layout),
     ];
   } else {
-    const L = room.layout;
-    const suggestions = h("div", { id: "suggestions" }, renderSuggestions(L.suggestions));
-    if (L.mode === "simple") {
-      const extra = L.modules.filter((m) => !SIMPLE_BUILT_IN.has(m.id));
-      content = [
-        suggestions,
-        renderSimple({ ...moduleCtx(), showSupport: L.modules.some((m) => m.id === "support") }),
-        extra.length ? h("main", { class: "grid mode-simple simple-extra" }, extra.map((m) => card(m, { personal: true }))) : null,
-        renderMore(L),
-      ];
-    } else {
-      content = [suggestions, h("main", { class: `grid mode-${L.mode}` }, L.modules.map((m) => card(m, { personal: true }))), renderMore(L)];
-    }
+    content = sectionedRoom(layout);
   }
 
-  const foot = tab === "chat" ? null : h("footer", { class: "room-foot muted small" },
+  const foot = tab !== "room" ? null : h("footer", { class: "room-foot muted small" },
     iconEl("shield", 14),
-    ` All figures are calculated from your ${f.booking_count.toLocaleString("de-CH")} bookings and accounts, as of ${f.today}. Your TrustRoom profile stays inside the bank and is only used to arrange this page.`,
+    ` Calculated from your ${f.booking_count.toLocaleString("de-CH")} bookings and accounts, as of ${f.today}. Your TrustRoom profile stays inside the bank.`,
     !isEmbedded ? h("button", { class: "link", onclick: logoutStandalone }, " Switch customer") : null);
 
-  root.replaceChildren(h("div", { class: `room ${tab === "chat" ? "room-chat" : ""}` }, header, ...content.filter(Boolean), foot), settingsOpen ? renderSettings() : "");
+  root.replaceChildren(h("div", { class: `room room-${tab}` }, header, ...content.filter(Boolean), foot), settingsOpen ? renderSettings() : "");
   if (tab === "room" && !standard) observe([...root.querySelectorAll(".room [data-module]")]);
   else observe([]);
+}
+
+function sectionedRoom(layout) {
+  const personal = !standard;
+  const sections = layout.sections || [{ id: "overview", label: "Overview" }];
+  if (!sections.some((s) => s.id === section)) section = "overview";
+  const status = MODULES.status(moduleCtx()).body;
+  const nav = sections.length > 1 ? h("nav", { class: "sections", "aria-label": "Sections" }, sections.map((s) =>
+    h("button", { class: `section-tab ${s.id === section ? "on" : ""} ${s.id === "goal" ? "goal-tab" : ""}`, type: "button",
+      onclick: () => { section = s.id; if (personal) track("toggle", { module: s.id === "goal" ? "dream" : "status" }); render(); } },
+      s.id === "goal" && room.facts.dream ? h("span", { class: "section-art", html: (THEMES[room.facts.dream.kind] || THEMES.other).art }) : null,
+      s.label))) : null;
+  const mods = layout.modules.filter((m) => m.section === section);
+  const mini = section === "overview" && room.facts.dream && sections.some((s) => s.id === "goal")
+    ? dreamMini(room.facts.dream, () => { section = "goal"; if (personal) track("expand", { module: "dream" }); render(); })
+    : null;
+  return [
+    personal ? h("div", { id: "suggestions" }, renderSuggestions(layout.suggestions)) : h("div", { class: "std-banner" }, iconEl("info", 16),
+      h("span", {}, " The standard view, the same for every customer. Your personal view is unchanged. "),
+      h("button", { class: "link", onclick: () => { standard = false; section = "overview"; render(); } }, "Back to my view")),
+    h("div", { "data-module": "status" }, status),
+    nav,
+    mini,
+    h("main", { class: `grid12 mode-${layout.mode}` }, pack(mods).map((m) => card(m, { personal }))),
+    section === "overview" && personal ? renderMore(layout) : null,
+  ];
 }
 
 function card(m, { personal }) {
@@ -166,15 +202,14 @@ function card(m, { personal }) {
     console.error(m.id, error);
     res = { body: h("p", { class: "muted" }, "This part could not be shown.") };
   }
-  const isStatus = m.id === "status";
-  return h("section", { class: `module module-${m.id} ${m.wide ? "wide" : ""}`, "data-module": m.id },
-    !isStatus ? h("div", { class: "module-head" },
-      h("div", {}, h("h3", {}, m.title),
-        personal && m.reason ? h("div", { class: `reason ${m.reason.includes("often") ? "learned" : ""}` },
-          m.reason.includes("often") ? iconEl("sparkle", 12) : null, m.reason) : null),
+  const learned = personal && m.reason && m.reason.includes("often");
+  return h("section", { class: `module module-${m.id}`, style: { gridColumn: `span ${m.size || 12}` }, "data-module": m.id },
+    h("div", { class: "module-head" },
+      h("h3", {}, m.title),
+      personal && m.reason ? h("span", { class: `reason ${learned ? "learned" : ""}`, title: m.reason }, learned ? iconEl("sparkle", 12) : null, m.reason) : h("span", { class: "reason" }),
       h("div", { class: "module-tools" },
-        res.widget ? h("button", { class: "icon-btn small", title: "Add to my e-banking dashboard", "aria-label": "Add to dashboard", html: icon("pin", 16), onclick: () => pin(m, res) }) : null,
-        personal ? h("button", { class: "icon-btn small", title: "Hide this", "aria-label": "Hide", html: icon("hide", 16), onclick: () => hide(m) }) : null)) : null,
+        res.widget ? h("button", { class: "icon-btn small", title: "Add to my e-banking dashboard", "aria-label": "Add to dashboard", html: icon("pin", 15), onclick: () => pin(m, res) }) : null,
+        personal ? h("button", { class: "icon-btn small", title: "Hide this", "aria-label": "Hide", html: icon("hide", 15), onclick: () => hide(m) }) : null)),
     h("div", { class: "module-body" }, res.body),
     res.trace?.path ? h("button", { class: "trace", onclick: () => { if (personal) track("trace", { module: m.id }); navigate(res.trace.path); } }, iconEl("list", 14), res.trace.label) : null);
 }
@@ -193,8 +228,8 @@ function renderMore(L) {
   const extra = [...L.more, ...L.unavailable].filter((m) => !(L.mode === "simple" && SIMPLE_BUILT_IN.has(m.id)));
   if (!extra.length) return null;
   return h("section", { class: "more-for-you" },
-    h("h3", {}, L.mode === "simple" ? "Want to see more?" : "More for you"),
-    h("div", { class: "chips" }, extra.map((m) => h("button", { class: "chip", onclick: () => addModule(m) }, iconEl("plus", 14), m.title))));
+    h("span", { class: "muted small" }, L.mode === "simple" ? "Want to see more?" : "Add to your TrustRoom:"),
+    extra.map((m) => h("button", { class: "chip small-chip", onclick: () => addModule(m) }, iconEl("plus", 13), m.title)));
 }
 
 // --- Actions -------------------------------------------------------------------------------------
@@ -282,24 +317,23 @@ function goalEditor() {
 
 function renderSettings() {
   const p = room.profile, L = room.layout;
-  const section = (title, ...content) => h("section", {}, h("h4", {}, title), ...content);
+  const section_ = (title, ...content) => h("section", {}, h("h4", {}, title), ...content);
   return h("aside", { class: "settings", role: "dialog", "aria-label": "Personalise" },
     h("div", { class: "settings-head" }, h("h3", {}, "Personalise your TrustRoom"), h("button", { class: "icon-btn", "aria-label": "Close", html: icon("close", 20), onclick: toggleSettings })),
-    section("Tone",
+    section_("Tone",
       h("div", { class: "seg wide-seg" }, Object.entries(TONES).map(([id, label]) =>
         h("button", { class: id === p.tone ? "on" : "", onclick: () => { narrative = null; refreshLayout(api.patch({ tone: id })).then(loadNarrative); } }, label)))),
-    section("Topics that come first",
+    section_("Topics that come first",
       h("div", { class: "chips" }, Object.entries(TOPICS).map(([id, label]) =>
         h("button", { class: `chip ${p.focus.includes(id) ? "on" : ""}`, onclick: () => refreshLayout(api.patch({ focus: p.focus.includes(id) ? p.focus.filter((x) => x !== id) : [...p.focus, id] })) },
           p.focus.includes(id) ? iconEl("check", 14) : null, label)))),
-    section(p.goal ? `Your goal: ${p.goal.name}` : "Something you're saving for?", goalEditor()),
-    L.hidden.length ? section("Hidden",
+    section_(p.goal ? `Your goal: ${p.goal.name}` : "Something you're saving for?", goalEditor()),
+    L.hidden.length ? section_("Hidden",
       h("div", { class: "chips" }, L.hidden.map((m) => h("button", { class: "chip", onclick: () => { track("unhide", { module: m.id }); flush().then(() => refreshLayout(api.room())); } }, iconEl("plus", 14), m.title)))) : null,
-    section("What your TrustRoom learned",
+    section_("What your TrustRoom changed",
       p.log.length ? h("ul", { class: "log" }, p.log.slice(0, 8).map((e) => h("li", {}, h("span", { class: `log-kind ${e.kind}` }, e.kind === "learned" ? "learned" : "you"), e.text))) : h("p", { class: "muted small" }, "Nothing yet."),
-      p.note ? h("p", { class: "muted small" }, `From your note: ${p.note}`) : null,
-      h("p", { class: "muted small" }, "Things you use often move up. Bigger changes are always suggested first, never made silently.")),
-    section("Start over",
+      h("p", { class: "muted small" }, "Things you use often move up. Bigger changes are always suggested first. Everything it remembers about you is in the Memory tab.")),
+    section_("Start over",
       h("div", { class: "row-buttons" },
         h("button", { class: "btn btn-ghost", onclick: () => { settingsOpen = false; standard = false; tab = "room"; startOnboarding(root, room, room.facts.customer.first_name, onboarded); } }, "Answer the questions again"),
         h("button", { class: "btn btn-ghost", onclick: () => refreshLayout(api.reset("learning"), "Forgot what I learned from your usage") }, "Forget my usage"))));
