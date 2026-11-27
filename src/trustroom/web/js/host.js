@@ -67,10 +67,10 @@ export function connect({ onContext, onVisible, onStandalone }) {
 // --- Standalone demo login --------------------------------------------------------------------
 
 const DEMO = [
-  ["daniela", "Daniela Rüegg", "34, Winterthur · getting through the month, simple and calm"],
-  ["lukas", "Lukas Meier", "38, Zürich · loves data and charts"],
-  ["jana", "Jana Widmer", "26, Bern · saving for a Tesla Model Y"],
-  ["marco", "Marco Baumann", "46, Wädenswil · homeowner with a mortgage"],
+  ["lukas", "Lukas Meier", "38, Zürich · well-off planner"],
+  ["jana", "Jana Widmer", "26, Bern · career starter"],
+  ["daniela", "Daniela Rüegg", "34, Winterthur · single parent"],
+  ["marco", "Marco Baumann", "46, Wädenswil · homeowner"],
 ];
 
 export function standaloneLogin(root, onContext) {
