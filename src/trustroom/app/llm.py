@@ -1,7 +1,8 @@
 """Apertus for the two jobs where language matters; numbers always come from insights.py.
 
-1. `narrate`: a one- or two-sentence headline in the customer's chosen tone. Guardrail: every number in
-   the model's text must appear in the facts we gave it, otherwise we fall back to the template text.
+1. `narrate`: a one- or two-sentence headline in the customer's chosen tone. Guardrail: the model writes no
+   figures, only named placeholders that the code fills in (see slots.py); any other figure, or a placeholder
+   that isn't offered, and we fall back to the template text.
 2. `interpret`: turns the free-text onboarding answer ("numbers stress me out") into profile hints.
 
 Both work without a model (LLM_* unset or the call fails): deterministic templates and keywords.
@@ -15,6 +16,7 @@ import re
 
 from openai import AsyncOpenAI
 
+from . import slots as number_slots
 from .insights import _fmt_chf, _fmt_day
 from .profile import TOPICS
 
@@ -57,20 +59,6 @@ def template_headline(facts: dict, tone: str) -> str:
     return text.strip() or "No open issues."
 
 
-def _facts_for_model(facts: dict) -> dict:
-    ml = facts["money_left"]
-    return {
-        "customer_first_name": facts["customer"]["first_name"],
-        "status": facts["status"],
-        "to_do": [{"severity": a["severity"], "title": a["title"], "explanation": a["simple"]}
-                  for a in facts["alerts"] if a["severity"] in ("urgent", "attention")][:4],
-        "good_to_know": [a["title"] for a in facts["alerts"] if a["severity"] == "info"][:2],
-        "good_news": [a["title"] for a in facts["alerts"] if a["severity"] == "good"][:3],
-        "money_left_until_payday": None if not facts["payday"] else {
-            "after_bills_chf": round(ml["after_bills"]), "payday": _fmt_day(ml["until"]), "days": ml["days"]},
-    }
-
-
 def _trim(text: str, limit: int) -> str:
     """Shorten at a sentence end or word boundary, never mid-word."""
     text = " ".join(text.split())
@@ -104,48 +92,37 @@ def numbers_are_grounded(text: str, source: str, allow_small: int = 0) -> bool:
     return all(n in allowed or 0 <= n <= allow_small for n in _numbers(text))
 
 
-def clean_headline(raw: str) -> str | None:
-    """One line, no greeting, at most two sentences; None if it is still too long for a headline."""
-    text = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S)
-    lines = [l.strip() for l in text.strip().strip('"').splitlines() if l.strip()]
-    if lines and re.match(r"^(hi|hello|hey|dear|hallo|liebe[r]?|grüezi)\b[^.!?]{0,40}[,!]?$", lines[0], re.I):
-        lines = lines[1:]  # drop a greeting line ("Hi Daniela,")
-    text = " ".join(lines)
-    text = re.sub(r"^(hi|hello|hey|dear)\s+\w+[,!]\s*", "", text, flags=re.I)
-    sentences = re.split(r"(?<=[.!?])\s+", text)
-    text = " ".join(sentences[:2]).strip()
-    return text if text and len(text) <= 320 else None
-
-
 async def narrate(facts: dict, tone: str) -> dict:
     fallback = {"text": template_headline(facts, tone), "source": "template"}
     if not ENABLED:
         return fallback
-    given = _facts_for_model(facts)
-    given_text = json.dumps(given, ensure_ascii=False)
+    slots = number_slots.for_headline(facts)
+    given = {"status": facts["status"], "placeholders": number_slots.for_prompt(slots)}
     messages = [
         {"role": "system", "content": (
             "You write the one headline at the top of a customer's personal banking space. "
             "Write at most two short sentences in English, addressed to the customer as 'you', as one line: "
             "no greeting, no name, no line breaks, no lists. "
             f"Style: {TONE_GUIDE.get(tone, TONE_GUIDE['factual'])} "
-            "Use ONLY the facts provided. Do not add numbers, dates or advice that are not in the facts. "
-            "Do not recommend credit products or investments. Mention the most important point in 'to_do' first. "
-            "If 'to_do' is empty, reassure the customer: nothing needs doing; 'good_to_know' may follow as a calm "
-            "tip, never as a warning. Never write the word 'status'.")},
-        {"role": "user", "content": f"Facts (JSON): {given_text}"},
+            f"{number_slots.RULES} "
+            "Use only what the placeholders say; add no advice and no facts of your own. "
+            "Do not recommend credit products or investments. Mention the most important open point first. "
+            "Keep it under 30 words, as a person would say it: pick at most two placeholders, use a placeholder that "
+            "holds a title (such as an open point) as part of a sentence, not as a list. Do not list good news, do "
+            "not count open points when there are none, and do not repeat the customer's name more than once.")},
+        {"role": "user", "content": f"Situation and placeholders (JSON): {json.dumps(given, ensure_ascii=False)}"},
     ]
     try:
         response = await _client.chat.completions.create(model=LLM_NAME, messages=messages, temperature=0.3,
-                                                         max_tokens=120)
-        text = clean_headline(response.choices[0].message.content or "")
+                                                         max_tokens=160)
+        raw = re.sub(r"<think>.*?</think>", "", response.choices[0].message.content or "", flags=re.S)
     except Exception as error:  # noqa: BLE001 - any model failure falls back to the template
         print(f"narrate failed: {error}", flush=True)
         return fallback
+    raw = " ".join(raw.split())  # one line: the model sometimes writes paragraphs
+    text = number_slots.fill(raw, slots, 320)
     if not text:
-        return fallback
-    if not numbers_are_grounded(text, given_text + " " + fallback["text"]):
-        print(f"narrate rejected (ungrounded numbers): {text!r}", flush=True)
+        print(f"narrate rejected (figure outside a placeholder or unknown placeholder): {raw!r}", flush=True)
         return fallback | {"rejected": True}
     return {"text": text, "source": "apertus", "model": LLM_NAME}
 
