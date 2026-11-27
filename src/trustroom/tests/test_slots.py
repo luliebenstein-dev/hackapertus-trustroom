@@ -104,6 +104,21 @@ class PerPiece(unittest.TestCase):
         self.assertEqual(slots.for_piece("support", f), {})  # no figures on purpose
         self.assertEqual(slots.for_piece("no_such_piece", f), {})
 
+    def test_shared_slots_show_the_same_data(self):
+        f = facts()
+        self.assertEqual(slots.for_piece("month_end", f), slots.for_piece("money_left", f))
+        self.assertEqual(slots.for_piece("goal_ring", f), slots.for_piece("dream", f))
+        self.assertEqual(slots.for_piece("top_spend", f), {})  # leaves fixed costs out: no shared slot
+
+    def test_last_month_and_last_12_months(self):
+        f = facts()
+        flow = slots.for_piece("cashflow_waterfall", f)
+        last = [m for m in f["months"] if not m["partial"]][-1]
+        self.assertEqual(flow["flow_in"].value, slots._chf(last["income"]))
+        self.assertEqual(flow["flow_left"].value, slots._chf(last["income"] - last["spending"]))
+        year = slots.for_piece("year_summary", f)
+        self.assertEqual(year["kept_12m"].value, slots._chf(f["kpis"]["income_12m"] - f["kpis"]["spending_12m"]))
+
     def test_current_year_fees_say_so_far(self):
         f = facts()
         f["fees"] = [{"year": "2025", "total": 80.0}, {"year": TODAY.strftime("%Y"), "total": 12.5}]
