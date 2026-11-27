@@ -134,7 +134,22 @@ Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`,
   placeholders such as `{left_until_payday}`, and the code fills in the computed value. Each place gets only its own
   placeholders (the sentence above the spending piece can't use the goal's figures). A text with any figure of its
   own (digit, %, "two", "half", …) or an unknown placeholder is rejected and the deterministic text is shown. So a
-  figure can neither be invented nor land in the wrong place. The chat still uses the number guard (next step).
+  figure can neither be invented nor land in the wrong place. The chat uses placeholders too (named `in_m1` … for the
+  last full month and before), with the number guard only as its last resort.
+- **Calculations in the chat (`app/calc.py`):** Apertus never adds, averages or multiplies in its head. Common
+  results are ready-made placeholders (`in_last_3m_total`, `kept_last_6m_avg`, `in_change_vs_month_before`,
+  `next_3_payments_total`, …); anything else it writes as a calculation, e.g. `{= in_m1 + in_m2 + in_m3}`, which the
+  bank computes from the exact values. Allowed: + − × ÷ and brackets, at least one placeholder, CHF only with CHF,
+  only figures of one kind added or subtracted (money in with money in), and as bare numbers only fixed conversions
+  (12, 100, …), the customer's own figures or the count of an average, so no amount can be made up.
+- **No unchecked figure ever reaches the customer:** a figure written directly (even one copied from the list, whose
+  place is unknown), a wrong unit ("a month" after a total) or a wrong month ("October" next to August's figure) goes
+  into up to two correction rounds that name the problem and, for named months, the right placeholders. What still
+  fails is left out sentence by sentence; if the key itself fails, the chat says it can't answer reliably. The fixed
+  spending answer (last month) is only used when the question is about last month.
+- **Live check** (Apertus v1.5 70B and 70B-thinking, 14 math questions × 4 customers, 4 runs): correct answers from
+  21% before to 96–100% (70B-thinking) and 93–95% (70B); 0 wrong figures in 224 answers, every one of 499 figures
+  traceable to the bank's data or the question; the rest are honest "I can't answer that reliably yet".
 - **Ethics built in:** tight budgets see free counselling (Budgetberatung Schweiz, Schuldenberatung Schweiz), never
   offers of credit; portfolio and goal modules say they're not advice.
 - Any module can be **pinned to the e-banking dashboard** as a declarative widget (`POST /dashboards/{id}/widgets`).
@@ -178,6 +193,7 @@ docker compose up -d --build
 | `app/memory.py` | Memories: derived from data and profile, the customer's edits, own and imported memories, import parsing |
 | `app/llm.py` | Apertus: headline and free-text interpretation, number guard, fallbacks |
 | `app/slots.py` | Number slots: the figures each piece and the headline may mention, as placeholders, and the check |
+| `app/calc.py` | Calculations Apertus writes with placeholders (`{= a + b}`), checked and computed exactly by the bank |
 | `app/pieces.py` | The puzzle pieces: what each is about, its role, its links to other pieces (for the composer and Apertus) |
 | `app/compose.py` | Composes a page around what was clicked: rules, then Apertus (checked), see "Puzzle" above |
 | `app/main.py` | FastAPI: `/api/room`, `/api/onboarding`, `/api/profile`, `/api/events`, `/api/suggestions/{id}`, `/api/narrative`, `/api/chat`, `/api/compose` |

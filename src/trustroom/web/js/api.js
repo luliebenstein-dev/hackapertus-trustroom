@@ -4,9 +4,9 @@
 let token = null;
 export const setToken = (t) => { token = t; };
 
-async function call(method, path, body, { keepalive = false } = {}) {
+async function call(method, path, body, { keepalive = false, signal } = {}) {
   const response = await fetch(path, {
-    method, keepalive,
+    method, keepalive, signal,
     headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -29,7 +29,7 @@ export const api = {
   chat: (messages, calm = false) => call("POST", "api/chat", { messages, calm }),
   exportProfile: () => call("GET", "api/profile/export"),
   deleteProfile: () => call("DELETE", "api/profile"),
-  compose: (request) => call("POST", "api/compose", request),
+  compose: (request, opts) => call("POST", "api/compose", request, opts),
   memories: {
     list: () => call("GET", "api/memories"),
     add: (text, source = "you") => call("POST", "api/memories", { text, source }),

@@ -11,6 +11,7 @@ import unittest
 from datetime import date, timedelta
 
 from app import adapt, chat, llm, memory, profile as profiles
+from app import slots as number_slots
 from app.adapt import apply_events, resolve, room_layout, suggestions
 from app.insights import GOAL_LEVERS, _add_months, build_facts, categorise, parse_chf_amount, plan_goal, status_of, target_alerts
 from app.layout import build_layout
@@ -586,8 +587,9 @@ class ChatGuardrails(unittest.TestCase):
         f = build_facts(raw_customer(), TODAY)
         slots = chat.chat_slots(f, "A jacket for 80 francs?")
         month = [m for m in f["months"] if not m["partial"]][-1]
-        key = f"kept_{month['month'].replace('-', '_')}"
+        key = "kept_m1"  # named by recency: m1 = the last full month
         self.assertIn(key, slots)
+        self.assertIn(number_slots._month(month["month"]), slots[key].means)
         filled = chat._fill({"key": f"You kept {{{key}}}.", "body": "Jacket: {asked_1}.", "step": None,
                              "memories_used": [], "remember": []}, slots)
         self.assertIn(slots[key].value, filled["key"])
@@ -614,10 +616,8 @@ class ChatGuardrails(unittest.TestCase):
         self.assertEqual(broken["step"], "Enjoy it.")
 
     def test_correction_names_the_loose_figures(self):
-        f = build_facts(raw_customer(), TODAY)
-        slots = chat.chat_slots(f, "Sabbatical?")
-        loose = chat.loose_figures({"key": "About 3 to 4 months.", "body": "You'd need CHF 48'108 for four months.",
-                                    "step": "Check {left_until_payday}."}, slots, "Sabbatical?")
+        loose = chat.direct_figures({"key": "About 3 to 4 months.", "body": "You'd need CHF 48'108 for four months.",
+                                     "step": "Check {left_until_payday}."})
         self.assertIn("48'108", loose)
         self.assertIn("four", loose)
 

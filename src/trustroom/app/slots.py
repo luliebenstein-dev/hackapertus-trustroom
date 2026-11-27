@@ -20,6 +20,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
+from . import calc
 from .insights import _fmt_chf, _fmt_day
 
 MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
@@ -37,7 +38,7 @@ Slots = dict[str, Slot]
 # --- Formatting --------------------------------------------------------------------------------------
 
 def _chf(x: float) -> str:
-    return _fmt_chf(float(x))
+    return calc.chf(x)  # "CHF 1'414", carrying its exact value for calculations (calc.py)
 
 
 def _month(ym: str) -> str:
@@ -46,7 +47,7 @@ def _month(ym: str) -> str:
 
 
 def _pct(share: float) -> str:
-    return f"{round(float(share) * 100)}%"
+    return calc.pct(share)
 
 
 def _day(iso: str) -> str:
