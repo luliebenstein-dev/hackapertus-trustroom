@@ -58,6 +58,33 @@ The chat tab (`app/chat.py`, `web/js/chat.js`) answers questions about the custo
   marked as unverified when there is no exact answer).
 - Every reply shows where it came from ("Calculated from your data" / "Apertus · figures checked").
 
+## Memory
+
+The Memory tab (`app/memory.py`, `web/js/memory.js`) shows everything the TrustRoom remembers about the customer,
+as plain sentences they can read, edit, delete and add to:
+
+- **From your accounts:** derived from the data (salary day, rent, regular income, biggest everyday costs, savings
+  goals, portfolio, mortgage, family), each with a "show source" link to the bookings or page.
+- **From you / learned:** what the customer said in the questions (view, tone, topics, goal, free-text note) and what
+  the TrustRoom learned from usage.
+- **Imported:** memories from another AI assistant (ChatGPT, Claude, Gemini, …): paste the text or upload a `.txt`,
+  `.md` or `.json` export. The TrustRoom shows every memory first; money-related ones are preselected, and only what
+  the customer ticks is stored.
+- Edits and deletions of derived memories are kept as overrides and can be restored. Memories give the chat (Apertus)
+  background; the numbers in the TrustRoom always come from the accounts, never from a memory.
+- API: `GET/POST /api/memories`, `PATCH/DELETE /api/memories/{id}`, `POST /api/memories/restore`,
+  `POST /api/memories/import/preview`, `POST /api/memories/import`.
+
+## Layout
+
+Little scrolling: a slim status bar, then **section tabs** (Overview · the goal · Spending · Wealth), each packed on a
+12-column grid without gaps (`SECTION` and `SIZE` in `app/layout.py`). Tables sit behind a "Chart | Table" switch and
+long lists show the first five. The simple view is one screen in two columns. Goal visuals fit the goal: a car on a
+road, a house that fills up from foundation to roof, a plane on its flight path, a progress ring.
+
+Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`, `?demo=daniela&tab=chat`,
+`?demo=jana&tab=memory`.
+
 ## Reliability and traceability
 
 - **Every number is computed deterministically** in `app/insights.py` from the banking API (bookings, accounts,
@@ -110,6 +137,7 @@ docker compose up -d --build
 | `app/adapt.py` | Learning from usage events, suggestions, applying accepted suggestions |
 | `app/profile.py` | Profile model and storage (JSON per customer in `DATA_DIR`, inside the bank), goal validation, the standard view |
 | `app/chat.py` | Chat: intent detection, exact answers from the facts, Apertus with number guard |
+| `app/memory.py` | Memories: derived from data and profile, the customer's edits, own and imported memories, import parsing |
 | `app/llm.py` | Apertus: headline and free-text interpretation, number guard, fallbacks |
 | `app/pieces.py` | The puzzle pieces: what each is about, its role, its links to other pieces (for the composer and Apertus) |
 | `app/compose.py` | Composes a page around what was clicked: rules, then Apertus (checked), see "Puzzle" above |

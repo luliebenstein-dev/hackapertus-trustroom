@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, bank, chat, llm, profile as profiles
+from . import adapt, bank, chat, llm, memory, profile as profiles
 from . import compose as composer
 from .insights import build_facts, plan_goal
 from .layout import MODULES, build_layout
@@ -107,7 +107,9 @@ async def onboarding(body: Onboarding, authorization: str | None = Header(None))
     profile, facts = await _room(_token(authorization))
     interpretation = await llm.interpret(body.free_text)
     fresh = profiles.new_profile(profile["customer_id"])
-    fresh["log"] = profile.get("log", [])
+    # Answering again changes the view, but keeps the history and the customer's memories.
+    for key in ("log", "memories", "memory_edits"):
+        fresh[key] = profile.get(key) or fresh[key]
     profiles.apply_answers(fresh, body.model_dump(), interpretation, _account_ids(facts))
     profiles.save(fresh)
     return _response(fresh, _personal(facts, fresh)) | {"interpretation": interpretation}
@@ -248,6 +250,82 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
     if not body.messages:
         raise HTTPException(422, "No message")
     return await chat.answer(body.messages, facts, profile)
+
+
+# --- Memories ------------------------------------------------------------------------------------
+
+def _memories(profile: dict, facts: dict) -> dict:
+    return {"items": memory.all_memories(facts, profile), "deleted": memory.deleted_count(facts, profile)}
+
+
+@app.get("/api/memories")
+async def list_memories(authorization: str | None = Header(None)) -> dict:
+    profile, facts = await _room(_token(authorization))
+    return _memories(profile, facts)
+
+
+class MemoryText(BaseModel):
+    text: str
+
+
+@app.post("/api/memories")
+async def add_memory(body: MemoryText, authorization: str | None = Header(None)) -> dict:
+    profile, facts = await _room(_token(authorization))
+    if not memory.add(profile, body.text):
+        raise HTTPException(422, "The memory is empty or you have reached the limit.")
+    profiles.save(profile)
+    return _memories(profile, facts)
+
+
+@app.patch("/api/memories/{memory_id}")
+async def edit_memory(memory_id: str, body: MemoryText, authorization: str | None = Header(None)) -> dict:
+    profile, facts = await _room(_token(authorization))
+    if not memory.edit(profile, memory_id, body.text, facts):
+        raise HTTPException(404, "Memory not found, or the new text is empty.")
+    profiles.save(profile)
+    return _memories(profile, facts)
+
+
+@app.delete("/api/memories/{memory_id}")
+async def delete_memory(memory_id: str, authorization: str | None = Header(None)) -> dict:
+    profile, facts = await _room(_token(authorization))
+    if not memory.delete(profile, memory_id, facts):
+        raise HTTPException(404, "Memory not found.")
+    profiles.save(profile)
+    return _memories(profile, facts)
+
+
+@app.post("/api/memories/restore")
+async def restore_memories(authorization: str | None = Header(None)) -> dict:
+    profile, facts = await _room(_token(authorization))
+    memory.restore(profile)
+    profiles.save(profile)
+    return _memories(profile, facts)
+
+
+class ImportPreview(BaseModel):
+    text: str
+    filename: str = ""
+
+
+@app.post("/api/memories/import/preview")
+async def import_preview(body: ImportPreview, authorization: str | None = Header(None)) -> dict:
+    await _room(_token(authorization))  # only for logged-in customers; nothing is stored here
+    return memory.preview(body.text, body.filename)
+
+
+class ImportItems(BaseModel):
+    items: list[str]
+    origin: str = "another AI assistant"
+
+
+@app.post("/api/memories/import")
+async def import_memories(body: ImportItems, authorization: str | None = Header(None)) -> dict:
+    profile, facts = await _room(_token(authorization))
+    origin = body.origin.strip()[:40] or "another AI assistant"
+    added = sum(1 for text in body.items[:200] if memory.add(profile, text, source="import", origin=origin))
+    profiles.save(profile)
+    return _memories(profile, facts) | {"added": added}
 
 
 # --- Static frontend ----------------------------------------------------------------------------

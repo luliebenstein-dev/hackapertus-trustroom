@@ -2,7 +2,7 @@
 // grounded in the customer's data, with links to the bookings behind them.
 
 import { api } from "./api.js";
-import { h, icon, iconEl } from "./util.js";
+import { fill, h, icon, iconEl } from "./util.js";
 
 const history = []; // [{role, content, links?, source?, note?}]
 let busy = false;
@@ -20,7 +20,7 @@ export function renderChat(opts) {
   const send = h("button", { class: "btn btn-primary chat-send", "aria-label": "Send", html: icon("arrow", 18) });
 
   const paint = () => {
-    list.replaceChildren(...[ // replaceChildren would print null and arrays as text: flatten and drop empties
+    fill(list,
       history.length ? null : h("div", { class: "chat-hello" },
         h("div", { class: "chat-avatar big", html: icon("shield", 26) }),
         h("h3", {}, `Hi ${opts.firstName}, what would you like to know?`),
@@ -31,7 +31,7 @@ export function renderChat(opts) {
       busy ? h("div", { class: "bubble bot typing" }, h("span"), h("span"), h("span")) : null,
       !busy ? h("div", { class: "chat-chips" }, (history.at(-1)?.suggestions || (history.length ? [] : opts.suggestions)).map((q) =>
         h("button", { class: "chip", onclick: () => ask(q) }, q))) : null,
-    ].flat().filter(Boolean));
+    );
     list.scrollTop = list.scrollHeight;
   };
 

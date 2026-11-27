@@ -1,5 +1,6 @@
 // The simple view: not the boxes of the other views with less in them, but one calm page you can take in
 // at a glance. A traffic light (fine / worth noting / act now), then only what needs doing, in plain words.
+// On a wide screen: traffic light and money on the left, the to-dos on the right; everything fits one screen.
 
 import { chf, day, daysUntil, h, icon, iconEl } from "./util.js";
 
@@ -20,19 +21,10 @@ export function renderSimple(ctx) {
   const go = (path, module) => () => { ctx.track("trace", { module }); ctx.nav(path); };
 
   const status = h("section", { class: `sv-status sev-${f.status}`, "data-module": "status" },
-    h("div", { class: "sv-light", html: icon(light.icon, 54) }),
+    h("div", { class: "sv-light", html: icon(light.icon, 44) }),
     h("h2", { class: "sv-word" }, light.word),
     h("p", { class: "sv-sentence" }, ctx.narrative?.text || h("span", { class: "skeleton" }, " ")),
     h("div", { class: "sv-scale", "aria-hidden": "true" }, STEPS.map((s, i) => h("span", { class: i === light.step ? "on" : "" }, s))));
-
-  const todoSection = todo.length
-    ? h("section", { class: "sv-block", "data-module": "actions" },
-        h("h3", {}, todo.length === 1 ? "One thing to do" : `${todo.length} things to look at`),
-        h("ol", { class: "sv-todo" }, todo.map((a) =>
-          h("li", { class: `sev-${a.severity}` },
-            h("div", { class: "sv-todo-text" }, h("b", {}, h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "actions", alert: a.id }), title: "See how this fits together" }, a.title)), h("span", {}, a.simple)),
-            a.action ? h("button", { class: "btn btn-primary", onclick: go(a.action.path, "actions") }, a.action.label, iconEl("arrow", 16)) : null))))
-    : null;
 
   const ml = f.money_left;
   const payday = f.payday
@@ -41,7 +33,7 @@ export function renderSimple(ctx) {
           h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "money_left" }), title: "See how this fits together" }, "Left until payday"),
           h("b", { class: ml.after_bills < 0 ? "neg" : "" }, chf(ml.after_bills, { round: true }))),
         h("div", { class: "sv-bar" }, h("div", { style: { width: `${Math.max(Math.min(ml.after_bills / Math.max(ml.balance, 1), 1), 0) * 100}%` } })),
-        h("p", { class: "muted" }, `After all your bills, until ${day(ml.until)} (${ml.days} days).`),
+        h("p", { class: "muted small" }, `After all your bills, until ${day(ml.until)} (${ml.days} days).`),
         details("How is this calculated?", h("div", { class: "breakdown" },
           h("div", { class: "row" }, h("span", {}, ml.account_name), h("span", { class: "num" }, chf(ml.balance))),
           ml.bills.map((b) => h("div", { class: "row sub" }, h("span", {}, `− ${b.payee}, ${day(b.due_date, { weekday: false })}`), h("span", { class: "num" }, chf(-b.amount)))),
@@ -50,17 +42,25 @@ export function renderSimple(ctx) {
 
   const soon = f.upcoming_30.filter((u) => daysUntil(u.due_date, f.today) <= 7);
   const coming = soon.length
-    ? h("section", { class: "sv-block", "data-module": "upcoming" },
-        details(`Coming up this week: ${soon.length} payment${soon.length > 1 ? "s" : ""}, ${chf(soon.reduce((s, u) => s + u.amount, 0), { round: true })}`,
+    ? h("section", { class: "sv-block sv-coming", "data-module": "upcoming" },
+        details(`This week: ${soon.length} payment${soon.length > 1 ? "s" : ""}, ${chf(soon.reduce((s, u) => s + u.amount, 0), { round: true })}`,
           h("ul", { class: "sv-list" }, soon.map((u) => h("li", {}, h("span", {}, `${day(u.due_date)} · ${u.payee}`), h("b", {}, chf(u.amount, { round: u.amount >= 100 }))))), ctx, "upcoming"))
     : null;
 
   const fineSection = fine.length || info.length
     ? h("section", { class: "sv-block sv-fine" },
-        h("h3", {}, "What's fine"),
         h("ul", {}, fine.map((a) => h("li", {}, iconEl("check", 18), a.title)),
           info.map((a) => h("li", { class: "info" }, iconEl("info", 18), a.title))))
     : null;
+
+  const todoSection = h("section", { class: "sv-block sv-todo-block", "data-module": "actions" },
+    h("h3", {}, todo.length === 0 ? "Nothing to do right now" : todo.length === 1 ? "One thing to do" : `${todo.length} things to look at`),
+    todo.length
+      ? h("ol", { class: "sv-todo" }, todo.map((a) =>
+          h("li", { class: `sev-${a.severity}` },
+            h("div", { class: "sv-todo-text" }, h("b", {}, h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "actions", alert: a.id }), title: "See how this fits together" }, a.title)), h("span", {}, a.simple)),
+            a.action ? h("button", { class: "btn btn-primary btn-small", onclick: go(a.action.path, "actions") }, a.action.label, iconEl("arrow", 14)) : null)))
+      : h("p", { class: "muted" }, "Enjoy your day."));
 
   const help = ctx.showSupport
     ? h("section", { class: "sv-help", "data-module": "support" },
@@ -72,7 +72,10 @@ export function renderSimple(ctx) {
           h("a", { href: "https://www.schulden.ch", target: "_blank", rel: "noopener" }, "Schuldenberatung Schweiz"), "."))
     : null;
 
-  return h("div", { class: "simple-view" }, status, todoSection, payday, coming, fineSection, help);
+  return h("div", { class: "simple-view" },
+    h("div", { class: "sv-grid" },
+      h("div", { class: "sv-col" }, status, payday, coming, fineSection),
+      h("div", { class: "sv-col" }, todoSection, help)));
 }
 
 function details(summary, content, ctx, module) {

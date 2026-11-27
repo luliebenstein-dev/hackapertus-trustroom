@@ -52,9 +52,26 @@ MODULES: dict[str, Module] = {
                       data_reason="Shown because money is tight at times"),
 }
 
-VISIBLE = {"simple": 4, "balanced": 8, "detailed": 99}
+VISIBLE = {"simple": 4, "balanced": 12, "detailed": 99}
 WIDE = {"detailed": {"cashflow", "networth", "yearly", "performance", "spending", "allocation", "dream"},
         "balanced": {"cashflow", "networth", "dream"}, "simple": {"dream"}}
+
+# Sections keep each page short: a slim status bar on top, then one section at a time.
+SECTION = {"actions": "overview", "kpis": "overview", "money_left": "overview", "upcoming": "overview",
+           "goals": "overview", "support": "overview", "dream": "goal", "spending": "spending",
+           "cashflow": "spending", "networth": "wealth", "yearly": "wealth", "performance": "wealth",
+           "allocation": "wealth", "mortgage": "wealth"}
+SECTION_LABEL = {"overview": "Overview", "goal": "My goal", "spending": "Spending", "wealth": "Wealth"}
+# Width on a 12-column grid, per view. Rows are planned so cards fill them without gaps.
+SIZE = {
+    "balanced": {"actions": 6, "kpis": 6, "money_left": 6, "upcoming": 6, "goals": 6, "support": 6, "dream": 12,
+                 "spending": 6, "cashflow": 6, "networth": 12, "yearly": 6, "performance": 6, "allocation": 6,
+                 "mortgage": 12},
+    "detailed": {"actions": 4, "kpis": 4, "money_left": 4, "upcoming": 6, "goals": 6, "support": 6, "dream": 12,
+                 "spending": 12, "cashflow": 12, "networth": 8, "allocation": 4, "performance": 6, "yearly": 6,
+                 "mortgage": 12},
+    "simple": {},
+}
 
 
 def engagement_norm(profile: dict, module_id: str) -> float:
@@ -109,7 +126,8 @@ def build_layout(profile: dict, facts: dict) -> dict:
             reason = m.data_reason
         title = facts["dream"]["name"] if module_id == "dream" else m.title
         modules.append({"id": module_id, "title": title, "reason": reason,
-                        "wide": module_id in WIDE[mode], "learned": round(learned, 2)})
+                        "wide": module_id in WIDE[mode], "learned": round(learned, 2),
+                        "section": SECTION.get(module_id, "top"), "size": SIZE[mode].get(module_id, 12)})
 
     visible = [x for x in modules if x["id"] not in hidden]
     added = set(profile.get("added") or [])
@@ -120,9 +138,17 @@ def build_layout(profile: dict, facts: dict) -> dict:
     if support:
         more.remove(support)
         shown.append(support)
+    # Section tabs: Overview first, the others ordered by their best module (topics and usage).
+    sections = []
+    for module in shown:
+        sec = module["section"]
+        if sec != "top" and sec not in [x["id"] for x in sections]:
+            label = facts["dream"]["name"] if sec == "goal" and facts.get("dream") else SECTION_LABEL[sec]
+            sections.append({"id": sec, "label": label})
+    sections.sort(key=lambda x: x["id"] != "overview")
     return {
         "mode": mode, "detail": detail, "tone": profile.get("tone", "factual"),
-        "modules": shown, "more": more,
+        "modules": shown, "more": more, "sections": sections,
         "hidden": [{"id": i, "title": MODULES[i].title} for i in MODULES if i in hidden and i in candidates],
         "unavailable": [{"id": i, "title": MODULES[i].title} for i in unavailable],
     }

@@ -81,6 +81,7 @@ def new_profile(customer_id: str) -> dict:
     return {
         "customer_id": customer_id, "version": 1, "onboarded": False, "created": now(), "updated": now(),
         "answers": {}, "detail": 0.5, "tone": "factual", "focus": [], "hidden": [], "added": [], "goal": None,
+        "memories": [], "memory_edits": {},
         "engagement": {}, "counters": {"detail_requests": 0, "sessions": 0}, "ignored": {},
         "last_session": None, "last_visible": [], "dismissed": [], "log": [], "note": None,
     }

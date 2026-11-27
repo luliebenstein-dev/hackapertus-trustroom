@@ -10,7 +10,7 @@ import math
 import unittest
 from datetime import date, timedelta
 
-from app import chat, llm
+from app import chat, llm, memory
 from app.adapt import apply_events, resolve, room_layout, suggestions
 from app.insights import GOAL_LEVERS, _add_months, build_facts, categorise, parse_chf_amount, plan_goal
 from app.layout import build_layout
@@ -335,6 +335,91 @@ class Chat(unittest.TestCase):
         self.assertFalse(numbers_are_grounded("You have 3 bills.", "{}"))
         self.assertTrue(numbers_are_grounded("You have 3 bills.", "{}", allow_small=12))
         self.assertFalse(numbers_are_grounded("Save 13 francs.", "{}", allow_small=12))
+
+
+class Memories(unittest.TestCase):
+    def setUp(self):
+        self.f = build_facts(raw_customer(), TODAY)
+        self.p = new_profile("CUST-T")
+        apply_answers(self.p, {"view": "calm", "focus": ["month"], "tone": "reassuring"}, None)
+
+    def ids(self):
+        return [m["id"] for m in memory.all_memories(self.f, self.p)]
+
+    def test_derived_from_data_and_profile(self):
+        items = memory.all_memories(self.f, self.p)
+        sources = {m["source"] for m in items}
+        self.assertIn("data", sources)
+        self.assertIn("you", sources)
+        salary = next(m for m in items if m["id"] == "data:salary")
+        self.assertIn("25th", salary["text"])
+        self.assertTrue(salary["path"].startswith("/movements?ids="))
+        json.dumps(items)
+
+    def test_edit_delete_restore_derived(self):
+        self.assertTrue(memory.edit(self.p, "data:salary", "My salary comes on the 20th.", self.f))
+        salary = next(m for m in memory.all_memories(self.f, self.p) if m["id"] == "data:salary")
+        self.assertEqual(salary["text"], "My salary comes on the 20th.")
+        self.assertTrue(salary["edited"])
+        self.assertTrue(memory.delete(self.p, "data:salary", self.f))
+        self.assertNotIn("data:salary", self.ids())
+        self.assertEqual(memory.deleted_count(self.f, self.p), 1)
+        memory.restore(self.p)
+        self.assertIn("data:salary", self.ids())
+
+    def test_own_memories(self):
+        item = memory.add(self.p, "  I want to retire at 60  ")
+        self.assertEqual(item["text"], "I want to retire at 60")
+        self.assertIn(item["id"], self.ids())
+        self.assertTrue(memory.edit(self.p, item["id"], "Retire at 62", self.f))
+        self.assertTrue(memory.delete(self.p, item["id"], self.f))
+        self.assertNotIn(item["id"], self.ids())
+        self.assertIsNone(memory.add(self.p, "   "))
+        self.assertFalse(memory.edit(self.p, "nope", "x y z", self.f))
+        self.assertFalse(memory.delete(self.p, "nope", self.f))
+
+    def test_import_text_bullets(self):
+        text = "# ChatGPT memory\n- Lives in Zurich with partner\n* Prefers Python\n1. Wants to buy a sports car\n\n---\n- Lives in Zurich with partner\n"
+        r = memory.preview(text, "memories.md")
+        self.assertEqual(r["origin"], "ChatGPT")
+        self.assertEqual([i["text"] for i in r["items"]], ["Lives in Zurich with partner", "Prefers Python", "Wants to buy a sports car"])
+        self.assertTrue(r["items"][2]["relevant"])
+        self.assertFalse(r["items"][1]["relevant"])
+
+    def test_import_json_shapes(self):
+        self.assertEqual(memory.parse_import('["Has two kids", "Likes jazz"]'), ["Has two kids", "Likes jazz"])
+        self.assertEqual(memory.parse_import('{"memories": [{"content": "Saves for a house"}, {"text": "Rents a flat"}]}'),
+                         ["Saves for a house", "Rents a flat"])
+        self.assertEqual(memory.guess_origin("", "claude_export.json"), "Claude")
+        self.assertEqual(memory.parse_import("42"), [])  # a bare number is no memory
+        self.assertEqual(memory.parse_import(""), [])
+        self.assertEqual(memory.parse_import("ChatGPT memory:\n- Plans to renovate the kitchen"), ["Plans to renovate the kitchen"])
+        self.assertTrue(memory.is_relevant("Plans to renovate the kitchen"))
+
+    def test_import_adds_with_origin(self):
+        for text in ["Has two kids", "Saves for a house"]:
+            memory.add(self.p, text, source="import", origin="Gemini")
+        imported = [m for m in memory.all_memories(self.f, self.p) if m["source"] == "import"]
+        self.assertEqual(len(imported), 2)
+        self.assertEqual(imported[0]["origin"], "Gemini")
+
+    def test_chat_background(self):
+        memory.add(self.p, "Partner pays half the rent")
+        notes = memory.for_chat(self.f, self.p)
+        self.assertTrue(any("Partner pays half the rent" in n for n in notes))
+
+
+class Sections(unittest.TestCase):
+    def test_sections_and_sizes(self):
+        f = build_facts(raw_customer(), TODAY)
+        p = new_profile("CUST-T")
+        apply_answers(p, {"view": "overview", "focus": ["spending"], "tone": "factual"}, None)
+        layout = build_layout(p, {**f, "dream": None})
+        self.assertEqual(layout["sections"][0]["id"], "overview")
+        for m in layout["modules"]:
+            self.assertIn(m["section"], ("top", "overview", "goal", "spending", "wealth"))
+            self.assertTrue(1 <= m["size"] <= 12)
+        self.assertEqual(len({s["id"] for s in layout["sections"]}), len(layout["sections"]))
 
 
 if __name__ == "__main__":

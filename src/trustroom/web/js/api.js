@@ -28,4 +28,13 @@ export const api = {
   narrative: () => call("GET", "api/narrative"),
   chat: (messages) => call("POST", "api/chat", { messages }),
   compose: (request) => call("POST", "api/compose", request),
+  memories: {
+    list: () => call("GET", "api/memories"),
+    add: (text) => call("POST", "api/memories", { text }),
+    edit: (id, text) => call("PATCH", `api/memories/${encodeURIComponent(id)}`, { text }),
+    remove: (id) => call("DELETE", `api/memories/${encodeURIComponent(id)}`),
+    restore: () => call("POST", "api/memories/restore"),
+    preview: (text, filename) => call("POST", "api/memories/import/preview", { text, filename }),
+    import: (items, origin) => call("POST", "api/memories/import", { items, origin }),
+  },
 };

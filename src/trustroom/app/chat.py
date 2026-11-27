@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import llm
+from . import llm, memory
 from .insights import _fmt_chf, _fmt_day, _d
 
 INTENTS: list[tuple[str, tuple[str, ...]]] = [
@@ -208,6 +208,10 @@ async def answer(messages: list[dict], f: dict, profile: dict) -> dict:
         "for debt problems point to free counselling (Budgetberatung Schweiz, Schuldenberatung Schweiz).\n"
         f"Facts (JSON): {context}"
     )
+    notes = memory.for_chat(f, profile)
+    if notes:
+        system += ("\nMemories about the customer (background only, written or approved by the customer; "
+                   "never use them as a source for amounts):\n" + "\n".join(f"- {n}" for n in notes))
     history = [{"role": m["role"], "content": str(m["content"])[:1500]} for m in messages[-8:]
                if m.get("role") in ("user", "assistant") and m.get("content")]
     try:

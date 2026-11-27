@@ -712,8 +712,8 @@ def plan_goal(goal: dict | None, facts: dict, today: date) -> dict | None:
     horizon = max([x for x in (m_plan, months_left, 24) if x] + [0])
     horizon = int(min(horizon + 3, 240))
     projection = [{"month": _add_months(today, i),
-                   "current": _r(min(saved + max(capacity, 0.0) * i, target * 1.2)),
-                   "plan": _r(min(saved + plan_capacity * i, target * 1.2))} for i in range(horizon + 1)]
+                   "current": _r(min(saved + max(capacity, 0.0) * i, max(target, saved))),
+                   "plan": _r(min(saved + plan_capacity * i, max(target, saved)))} for i in range(horizon + 1)]
 
     milestones = []
     for share in (0.25, 0.5, 0.75, 1.0):
