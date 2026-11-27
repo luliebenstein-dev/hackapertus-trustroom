@@ -159,12 +159,17 @@ def _parse_json(content: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def _sentence(value, source: str, limit: int) -> str | None:
-    """A model sentence we can show: text, short, one line, and every number grounded in the data."""
+def _sentence(value, source: str, limit: int, numbers: bool = True) -> str | None:
+    """A model sentence we can show: text, short, one line, every number grounded in the data.
+
+    With numbers=False (the leads above the pieces) it must be number-free: a correct number can still sit above
+    the wrong piece (e.g. the emergency fund's target above the car goal), and the pieces show the numbers next to
+    their source anyway (pieces/README.md: "a number-free lead").
+    """
     if not isinstance(value, str):
         return None
     text = " ".join(value.split()).strip().strip('"')
-    if not text or len(text) > limit:
+    if not text or len(text) > limit or (not numbers and re.search(r"\d", text)):
         return None
     return text if llm.numbers_are_grounded(text, source, allow_small=12) else None
 
@@ -188,7 +193,7 @@ def apply_model_answer(base: dict, data: dict | None, facts: dict, designs: list
     variants = _variants(seq, base["mode"])
     pieces = []
     for i, p in enumerate(seq):
-        lead = None if i == 0 else (_sentence(leads_in.get(p), source_text, 180) or PIECES[p].lead)
+        lead = None if i == 0 else (_sentence(leads_in.get(p), source_text, 180, numbers=False) or PIECES[p].lead)
         pieces.append({"id": p, "title": _title(p, facts), "variant": variants[p], "lead": lead})
 
     design_ids = {d["id"] for d in clean_designs(designs)}
@@ -225,7 +230,8 @@ async def refine(base: dict, facts: dict, profile: dict, designs: list | None) -
             "they clicked. Pick the blocks that explain it best, in the order that tells the clearest story "
             "(why it is so, details, what they can plan, what to do). Choose the one design that fits the page. "
             f"Write in English, addressed to the customer as 'you'. Style: {tone} "
-            "Use ONLY the facts given. Do not add numbers, dates or advice that are not in the facts. "
+            "Use ONLY the facts given. The leads contain NO numbers, amounts or dates at all (the blocks show "
+            "those); the intro may only use numbers that are in the facts. No greeting. "
             "Never suggest loans, credit or investments. "
             f"Answer with JSON only, exactly this shape: {schema}")},
         {"role": "user", "content": (

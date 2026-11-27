@@ -172,7 +172,9 @@ def _context(f: dict) -> dict:
         "spending_last_month": {"month": last["label"], "total_chf": round(sum(r["total"] for r in last["rows"]), 2),
                                 "by_category": [{"category": r["category"], "chf": r["total"]} for r in last["rows"][:10]]},
         "monthly_average_last_3_months": [{"category": r["category"], "chf": r["monthly_avg"]} for r in avg["rows"][:10]],
-        "last_6_months": [{"month": m["month"], "income": m["income"], "spending": m["spending"]} for m in f["months"] if not m["partial"]][-6:],
+        # With "net", sums the model would otherwise compute itself are in the data, so the number check can verify them.
+        "last_12_months": [{"month": m["month"], "income": m["income"], "spending": m["spending"], "net": m["net"]}
+                           for m in f["months"] if not m["partial"]][-12:],
         "savings_goals": [{"account": g["account_name"], "saved": g["current"], "target": g["target"]} for g in f["goals"]],
         "personal_goal": None if not f.get("dream") else {k: f["dream"][k] for k in (
             "name", "target", "saved", "capacity", "eta_current", "plan_capacity", "eta_plan", "required_per_month", "target_date")}
@@ -185,10 +187,85 @@ def _context(f: dict) -> dict:
     }
 
 
+INVEST_WORDS = re.compile(r"\b(aktie\w*|etf\w*|fonds|obligation\w*|bonds?|stocks?|shares?|crypto\w*|bitcoin|invest\w*|"
+                          r"depot|portfolio|gold|anleihe\w*)\b", re.I)
+ADVICE_WORDS = re.compile(r"\b(should i|shall i|sollte ich|soll ich|lohnt es sich|empfiehlst|empfehlen|recommend\w*|"
+                          r"buy|kaufen|sell|verkaufen|umschichten|rebalanc\w*)\b", re.I)
+NON_ENGLISH = re.compile(r"[äöüàéèç]|\b(ich|mein|meine|wie|was|kann|ist|und|nicht|noch|wann|habe|bin|für|"
+                         r"je|mon|ma|combien|quand|est-ce|il mio|quanto|posso|quando)\b", re.I)
+
+
+def is_advice_request(question: str) -> bool:
+    """A question asking whether to buy, sell or change investments: regulated advice, never answered by the model."""
+    return bool(INVEST_WORDS.search(question) and ADVICE_WORDS.search(question))
+
+
+def advice_answer(f: dict) -> dict:
+    """No recommendation; the customer's own data and who may advise them."""
+    pf = f.get("portfolio")
+    adv = (f["customer"].get("advisor") or {})
+    text = ("I can't tell you whether to buy or sell investments: that's personal investment advice, which only a "
+            "licensed advisor may give. ")
+    if pf:
+        mix = ", ".join(f"{EN_CLASS.get(r['label'], r['label'])} {round(r['weight_pct'])}%" for r in pf["allocation"].get("asset_class") or [])
+        text += f"What your data shows: your portfolio is worth {_fmt_chf(pf['value'])}" + (f" ({mix})." if mix else ".")
+    else:
+        text += "You don't hold any investments with us at the moment."
+    if adv.get("phone"):
+        who = adv.get("name") or "the bank's advice team"
+        text += f" For advice, {who} is the right contact: {adv['phone']}."
+    links = [{"label": "Open portfolio", "path": pf["path"]}] if pf else []
+    return {"text": text, "links": links}
+
+
+EN_CLASS = {"Aktien": "equities", "Obligationen": "bonds", "Immobilien": "real estate", "Rohstoffe": "commodities"}
+
+
+async def _translate(text: str, question: str) -> str | None:
+    """Apertus puts an exact answer into the customer's language. Every number must stay exactly as it was."""
+    try:
+        response = await llm._client.chat.completions.create(
+            model=llm.LLM_NAME, temperature=0, max_tokens=400,
+            messages=[{"role": "system", "content": (
+                "Translate the answer into the language of the customer's question. Keep every number, amount and date "
+                "exactly as written (also CHF and the ' separators), keep line breaks and bullet points. "
+                "Output only the translated answer.")},
+                {"role": "user", "content": f"Question: {question}\n\nAnswer:\n{text}"}])
+        out = (response.choices[0].message.content or "").strip()
+    except Exception as error:  # noqa: BLE001
+        print(f"translate failed: {error}", flush=True)
+        return None
+    lines = out.splitlines()
+    if lines and lines[0].strip().rstrip("?").lower() == question.strip().rstrip("?").lower():
+        out = "\n".join(lines[1:]).strip()  # the model sometimes repeats the question first
+    return out if out and llm.numbers_are_grounded(out, text) else None
+
+
+def _ungrounded(text: str, source: str, allow_small: int = 12) -> list[float]:
+    allowed = llm._numbers(source)
+    return sorted(n for n in llm._numbers(text) if n not in allowed and not 0 <= n <= allow_small)
+
+
+async def _exact_reply(exact: dict, question: str, intent: str | None) -> dict:
+    """Known questions: the exact answer from the data; Apertus only translates it if the customer didn't write English."""
+    reply = exact | {"source": "facts", "intent": intent}
+    if llm.ENABLED and NON_ENGLISH.search(question):
+        translated = await _translate(exact["text"], question)
+        if translated:
+            reply |= {"text": translated, "translated": True}
+    return reply
+
+
 async def answer(messages: list[dict], f: dict, profile: dict) -> dict:
     question = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")[:1000]
+    if is_advice_request(question):  # guardrail first: no investment advice, with or without a model
+        return await _exact_reply(advice_answer(f), question, "advice")
     intent = detect_intent(question, f)
     exact = exact_answer(intent, f)
+    # Reliability first: a question we can answer exactly gets the exact answer (the model could pair the right
+    # numbers wrongly, e.g. a monthly amount with the wrong date). Apertus answers everything else.
+    if exact["text"]:
+        return await _exact_reply(exact, question, intent)
 
     if not llm.ENABLED:
         if exact["text"]:
@@ -205,7 +282,8 @@ async def answer(messages: list[dict], f: dict, profile: dict) -> dict:
         f"Style: {tone} Keep answers short (at most 4 sentences or a short list). "
         "Answer in the language of the customer's last message. "
         "Use ONLY the facts below; every amount you mention must come from them. If the facts don't cover the "
-        "question, say so honestly. Never invent numbers. No investment advice and never suggest new loans or credit; "
+        "question, say so honestly. Never invent numbers. No investment advice: never say whether to buy, sell or "
+        "change investments or their mix. Never suggest new loans or credit; "
         "for debt problems point to free counselling (Budgetberatung Schweiz, Schuldenberatung Schweiz).\n"
         f"Facts (JSON): {context}"
     )
@@ -225,8 +303,29 @@ async def answer(messages: list[dict], f: dict, profile: dict) -> dict:
     if not text:
         return (exact | {"source": "facts", "intent": intent}) if exact["text"] else {
             "text": "Sorry, I couldn't reach Apertus just now. Please try again.", "links": [], "source": "error"}
-    if llm.numbers_are_grounded(text, context + " " + (exact["text"] or ""), allow_small=12):
-        return {"text": text, "links": exact["links"], "source": "apertus", "checked": True, "intent": intent}
+    # Numbers the customer mentioned themselves (e.g. "a jacket for 80 francs") are allowed too.
+    source = context + " " + (exact["text"] or "") + " " + question
+    missing = _ungrounded(text, source)
+    corrected = False
+    if missing:  # one correction round: tell Apertus exactly which figures it can't use
+        shown = ", ".join(f"{n:g}" for n in missing[:6])
+        try:
+            response = await llm._client.chat.completions.create(
+                model=llm.LLM_NAME, temperature=0.1, max_tokens=350,
+                messages=[{"role": "system", "content": system}, *history, {"role": "assistant", "content": text},
+                          {"role": "user", "content": (
+                              f"Check: these figures in your answer are not in my data: {shown}. Answer again using only "
+                              "figures that appear in the facts. If something would need a calculation, say it in "
+                              "words without a number.")}])
+            retry = (response.choices[0].message.content or "").strip()
+        except Exception as error:  # noqa: BLE001
+            print(f"chat retry failed: {error}", flush=True)
+            retry = ""
+        if retry and not _ungrounded(retry, source):
+            text, missing, corrected = retry, [], True
+    if not missing:
+        return {"text": text, "links": exact["links"], "source": "apertus", "checked": True, "intent": intent,
+                "corrected": corrected}
     if exact["text"]:
         return exact | {"source": "facts", "intent": intent,
                         "note": "Apertus' answer contained figures I couldn't verify, so here are the exact numbers."}

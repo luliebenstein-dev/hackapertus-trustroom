@@ -558,6 +558,38 @@ class RulesAndAnalyst(unittest.TestCase):
         json.dumps(f)
 
 
+class ChatGuardrails(unittest.TestCase):
+    """Reliability first: exact answers for known questions, no investment advice, clean headlines."""
+
+    def test_investment_advice_is_never_answered_by_the_model(self):
+        for q in ("Sollte ich mehr Obligationen kaufen?", "Should I buy more ETFs?", "Lohnt es sich, Aktien zu verkaufen?"):
+            self.assertTrue(chat.is_advice_request(q), q)
+        for q in ("Kann ich Lina eine Winterjacke kaufen?", "How did my portfolio do?", "What's due next?"):
+            self.assertFalse(chat.is_advice_request(q), q)
+        f = build_facts(raw_customer(), TODAY)
+        r = asyncio.run(chat.answer([{"role": "user", "content": "Should I buy more stocks?"}], f, new_profile("X")))
+        self.assertEqual(r["intent"], "advice")
+        self.assertIn("investment advice", r["text"])
+
+    def test_known_questions_get_the_exact_answer(self):
+        f = build_facts(raw_customer(), TODAY)
+        r = asyncio.run(chat.answer([{"role": "user", "content": "How much is left until payday?"}], f, new_profile("X")))
+        self.assertEqual(r["source"], "facts")
+        self.assertIn("CHF", r["text"])
+
+    def test_composer_leads_are_number_free(self):
+        from app.compose import _sentence
+        self.assertIsNone(_sentence("You reach CHF 10'000 in August 2028.", "10'000 2028", 180, numbers=False))
+        self.assertEqual(_sentence("Where your money goes.", "", 180, numbers=False), "Where your money goes.")
+        self.assertEqual(_sentence("Saved 300 of 3000.", "300 3000", 300), "Saved 300 of 3000.")  # intro: grounded ok
+
+    def test_headline_cleanup(self):
+        self.assertEqual(llm.clean_headline("Hi Daniela,\n\nPay the dentist today. Then relax. Third sentence."),
+                         "Pay the dentist today. Then relax.")
+        self.assertEqual(llm.clean_headline("Hello Jana, all is fine."), "all is fine.")
+        self.assertIsNone(llm.clean_headline("x" * 400))
+
+
 class PersonalFacts(unittest.TestCase):
     def test_target_alerts_are_rebuilt_not_stacked(self):
         from app.main import _personal  # regression: setting a target twice used to duplicate its alerts

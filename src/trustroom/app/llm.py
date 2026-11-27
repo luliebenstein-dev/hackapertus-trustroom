@@ -62,12 +62,23 @@ def _facts_for_model(facts: dict) -> dict:
     return {
         "customer_first_name": facts["customer"]["first_name"],
         "status": facts["status"],
-        "open_points": [{"severity": a["severity"], "title": a["title"], "explanation": a["simple"]}
-                        for a in facts["alerts"] if a["severity"] != "good"][:4],
+        "to_do": [{"severity": a["severity"], "title": a["title"], "explanation": a["simple"]}
+                  for a in facts["alerts"] if a["severity"] in ("urgent", "attention")][:4],
+        "good_to_know": [a["title"] for a in facts["alerts"] if a["severity"] == "info"][:2],
         "good_news": [a["title"] for a in facts["alerts"] if a["severity"] == "good"][:3],
         "money_left_until_payday": None if not facts["payday"] else {
             "after_bills_chf": round(ml["after_bills"]), "payday": _fmt_day(ml["until"]), "days": ml["days"]},
     }
+
+
+def _trim(text: str, limit: int) -> str:
+    """Shorten at a sentence end or word boundary, never mid-word."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[:end + 1] if end > limit // 2 else cut[:cut.rfind(" ")].rstrip(",;:—-") + "…"
 
 
 _NUMBER = re.compile(r"\d[\d'’,.]*\d|\d")
@@ -93,6 +104,19 @@ def numbers_are_grounded(text: str, source: str, allow_small: int = 0) -> bool:
     return all(n in allowed or 0 <= n <= allow_small for n in _numbers(text))
 
 
+def clean_headline(raw: str) -> str | None:
+    """One line, no greeting, at most two sentences; None if it is still too long for a headline."""
+    text = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S)
+    lines = [l.strip() for l in text.strip().strip('"').splitlines() if l.strip()]
+    if lines and re.match(r"^(hi|hello|hey|dear|hallo|liebe[r]?|grüezi)\b[^.!?]{0,40}[,!]?$", lines[0], re.I):
+        lines = lines[1:]  # drop a greeting line ("Hi Daniela,")
+    text = " ".join(lines)
+    text = re.sub(r"^(hi|hello|hey|dear)\s+\w+[,!]\s*", "", text, flags=re.I)
+    sentences = re.split(r"(?<=[.!?])\s+", text)
+    text = " ".join(sentences[:2]).strip()
+    return text if text and len(text) <= 320 else None
+
+
 async def narrate(facts: dict, tone: str) -> dict:
     fallback = {"text": template_headline(facts, tone), "source": "template"}
     if not ENABLED:
@@ -102,20 +126,25 @@ async def narrate(facts: dict, tone: str) -> dict:
     messages = [
         {"role": "system", "content": (
             "You write the one headline at the top of a customer's personal banking space. "
-            "Write at most two short sentences in English, addressed to the customer as 'you'. "
+            "Write at most two short sentences in English, addressed to the customer as 'you', as one line: "
+            "no greeting, no name, no line breaks, no lists. "
             f"Style: {TONE_GUIDE.get(tone, TONE_GUIDE['factual'])} "
             "Use ONLY the facts provided. Do not add numbers, dates or advice that are not in the facts. "
-            "Do not recommend credit products or investments. Mention the most important open point first.")},
+            "Do not recommend credit products or investments. Mention the most important point in 'to_do' first. "
+            "If 'to_do' is empty, reassure the customer: nothing needs doing; 'good_to_know' may follow as a calm "
+            "tip, never as a warning. Never write the word 'status'.")},
         {"role": "user", "content": f"Facts (JSON): {given_text}"},
     ]
     try:
         response = await _client.chat.completions.create(model=LLM_NAME, messages=messages, temperature=0.3,
                                                          max_tokens=120)
-        text = (response.choices[0].message.content or "").strip().strip('"')
+        text = clean_headline(response.choices[0].message.content or "")
     except Exception as error:  # noqa: BLE001 - any model failure falls back to the template
         print(f"narrate failed: {error}", flush=True)
         return fallback
-    if not text or not numbers_are_grounded(text, given_text + " " + fallback["text"]):
+    if not text:
+        return fallback
+    if not numbers_are_grounded(text, given_text + " " + fallback["text"]):
         print(f"narrate rejected (ungrounded numbers): {text!r}", flush=True)
         return fallback | {"rejected": True}
     return {"text": text, "source": "apertus", "model": LLM_NAME}
@@ -170,8 +199,11 @@ async def interpret(text: str) -> dict | None:
         print(f"interpret failed: {error}", flush=True)
         return fallback
     return {
-        "detail": data.get("detail") if data.get("detail") in ("simpler", "more") else None,
+        # The model reading "more" where the customer clearly wrote about stress would make the view busier:
+        # when the keyword reading says "simpler", that wins.
+        "detail": fallback["detail"] if fallback["detail"] == "simpler"
+                  else data.get("detail") if data.get("detail") in ("simpler", "more") else None,
         "focus": [t for t in data.get("focus") or [] if t in TOPICS],
         "tone": data.get("tone") if data.get("tone") in ("reassuring", "factual", "expert") else None,
-        "summary": str(data.get("summary") or "")[:200] or None, "source": "apertus",
+        "summary": _trim(str(data.get("summary") or ""), 200) or None, "source": "apertus",
     }

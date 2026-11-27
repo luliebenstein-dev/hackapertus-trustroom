@@ -563,6 +563,7 @@ def build_facts(raw: dict, today: date) -> dict:
             "id": customer["customer_id"], "first_name": customer["first_name"], "last_name": customer["last_name"],
             "language": customer.get("language"), "savings_goal": customer_goal,
             "children": customer.get("children"), "risk_profile": customer.get("risk_profile"),
+            "advisor": {k: (customer.get("advisor") or {}).get(k) for k in ("name", "phone")},
         },
         "accounts": [{"account_id": a["account_id"], "name": a["name"], "type": a["type"],
                       "balance": _r(a["current_balance_chf"]), "savings_goal": a.get("savings_goal"),
