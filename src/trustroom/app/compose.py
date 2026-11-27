@@ -21,7 +21,7 @@ import re
 
 from . import llm
 from .chat import _context
-from .pieces import PIECES, available
+from .pieces import PIECES, available, fits_mode
 from .profile import STANDARD, mode_of, tone_of
 
 MAX_PIECES = 4
@@ -95,6 +95,8 @@ def compose(anchor: str, facts: dict, profile: dict, *, alert_id: str | None = N
     if anchor not in avail:
         raise ValueError(f"Piece “{anchor}” is not available here")
     mode = mode_of(STANDARD["detail"] if standard else profile.get("detail", 0.5))
+    # Companions only up to the complexity this customer chose (the clicked piece itself is always allowed).
+    avail = [p for p in avail if p == anchor or fits_mode(p, mode)]
     hidden = set() if standard else set(profile.get("hidden") or [])
     alert = next((a for a in facts["alerts"] if a["id"] == alert_id), None) if alert_id else None
     # An open point is best explained by the piece of its topic (a mortgage alert by the mortgage, …).

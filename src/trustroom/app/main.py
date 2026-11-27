@@ -344,3 +344,9 @@ app.mount("/static", StaticFiles(directory=WEB), name="static")
 @app.get("/")
 def index() -> FileResponse:
     return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/gallery")
+def gallery() -> FileResponse:
+    """Every piece, rendered with a demo customer's data, for inspecting the building blocks."""
+    return FileResponse(WEB / "gallery.html", headers={"Cache-Control": "no-cache"})
