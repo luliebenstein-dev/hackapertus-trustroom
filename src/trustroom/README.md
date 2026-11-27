@@ -108,6 +108,30 @@ as plain sentences they can read, edit, delete and add to:
 - API: `GET/POST /api/memories`, `PATCH/DELETE /api/memories/{id}`, `POST /api/memories/restore`,
   `POST /api/memories/import/preview`, `POST /api/memories/import`.
 
+## Pay: transfers with a safety check
+
+The **Pay** tool (next to Chat and Memory, `web/js/pay.js`) and the chat both send money through the same card. In the
+chat it's enough to write it: "Überweise CHF 50 an Max Muster, CH93 0076 2011 6238 5295 7 für die Konzerttickets",
+"Send CHF 45 to Sunrise GmbH" (a known payee's IBAN is filled in) or "Überweise 20 Franken aufs Sparkonto".
+
+- **The code reads the sentence** (`app/transfers.py`): amount, IBAN, recipient, message, own accounts. Apertus only
+  helps with a sentence the rules can't read, and only fields that literally appear in it count (never the message).
+  Anything missing is asked for in the card ("I still need the IBAN").
+- **The bank's safety check, rules only:** IBAN check digits; an IBAN that belongs to someone else in the history
+  ("You paid this IBAN before, but to Wohnbaugenossenschaft Talgut"); new bank details for someone known (invoice
+  scam); first payment to someone; account abroad; much more than usual for this recipient; more than is on the account
+  (blocked); bills until payday no longer covered; an account the customer marked "nicht antasten"; words scammers make
+  people use ("Zollgebühr", "safe account", crypto, gift cards, police, …); a large amount to a private person never paid.
+  Passed checks are shown too, collapsed.
+- **Nothing is sent without a click.** The card shows amount, from → to, date, the balance afterwards and the check, then
+  "Yes, transfer CHF …". If the check finds something serious, it first asks **"Do you know Kevin Brown personally? And
+  did you get this IBAN from them directly?"**; "No, or I'm not sure" cancels with calm advice, and the server refuses a
+  confirmation without the answer (HTTP 409). A blocked transfer can't be confirmed at all.
+- Confirming creates a pending payment through the bank's API (`POST /payments`); it shows up in the e-banking's
+  payments and can be taken back with **Undo** while pending. Drafts expire after 15 minutes.
+- API: `GET /api/transfers/options`, `POST /api/transfers/prepare`, `POST /api/transfers/{draft}/confirm`,
+  `DELETE /api/transfers/{payment}`.
+
 ## Layout
 
 Little scrolling: a slim status bar, then **section tabs** (Overview · the goal · Spending · Wealth), each packed on a
@@ -116,7 +140,8 @@ long lists show the first five. The simple view is one screen in two columns. Go
 road, a house that fills up from foundation to roof, a plane on its flight path, a progress ring.
 
 Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`, `?demo=daniela&tab=chat`,
-`?demo=jana&tab=memory`.
+`?demo=jana&tab=memory`, `?demo=jana&tab=pay`, and a question asked right away with `?tab=chat&ask=…`, e.g.
+`?demo=daniela&tab=chat&ask=Bitte zahle 2500 an Kevin Brown DE89 3704 0044 0532 0130 00 für die Zollgebühr`.
 
 ## Reliability and traceability
 
@@ -157,6 +182,10 @@ Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`,
   (live, free summaries had combined correct figures into wrong statements). Web facts are never applied to the
   customer's own accounts. Results are cached on disk for a day; `scripts/warm_search.py` asks the demo questions
   once beforehand, in case search engines block (they did during testing; several engines are enabled).
+- **Prices of things the customer wants:** "Ich will auf einen Porsche 911 GT3 RS sparen" or "What does a Tesla Model Y
+  cost?" search only the product's price ("Porsche 911 GT3 RS Preis Schweiz"), on Swiss pages, never who asks. A short
+  model number ("911") stays in the query unless it equals one of the customer's own figures. As with every web answer, the
+  prices are shown as the sources' own sentences.
 - **Live check** (Apertus v1.5 70B and 70B-thinking, 14 math questions × 4 customers, 4 runs): correct answers from
   21% before to 96–100% (70B-thinking) and 93–95% (70B); 0 wrong figures in 224 answers, every one of 499 figures
   traceable to the bank's data or the question; the rest are honest "I can't answer that reliably yet".

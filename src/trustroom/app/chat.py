@@ -343,6 +343,25 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:30] or "x"
 
 
+_MODEL_AFTER_NAME = re.compile(r"\b((?!CHF\b|Fr\b|SFr\b)[A-ZÄÖÜ][\w-]*)\s(\d{1,4})\b(?![\d'’.,]\d|\s*(?:CHF|Fr\b|francs|Franken|%))")
+
+
+def question_figures(question: str, f: dict | None = None) -> tuple[list[str], list[str]]:
+    """The figures the customer wrote, and the names with numbers in them, which are not figures.
+
+    "GT3", "3a" are names; in a price question so is a short number right after a name ("Porsche 911", "Model 3").
+    Live, "{asked_1}" = 911 was written as the Porsche's price. Amounts next to CHF/Franken are always figures."""
+    names = re.findall(r"\b(?=\w*\d)(?=\w*[^\W\d_])\w+\b", question)
+    model = set()
+    if websearch.asks_price(question, f):
+        for m in _MODEL_AFTER_NAME.finditer(question):
+            names.append(f"{m.group(1)} {m.group(2)}")
+            model.add(m.start(2))
+    figures = [m.group(0).rstrip(".,") for m in re.finditer(r"(?<![^\W\d_])\d[\d'’.,]*(?![^\W\d_])", question)
+               if m.start() not in model]
+    return list(dict.fromkeys(x for x in figures if x)), list(dict.fromkeys(names))
+
+
 def chat_slots(f: dict, question: str, calm: bool = False) -> number_slots.Slots:
     Slot = number_slots.Slot
     out: number_slots.Slots = {}
@@ -413,7 +432,7 @@ def chat_slots(f: dict, question: str, calm: bool = False) -> number_slots.Slots
         out["payments_next_30_days_total"] = Slot(number_slots._chf(sum(u["amount"] for u in upcoming)),
                                                   "All scheduled payments in the next 30 days together")
     ml = f["money_left"]
-    for i, tok in enumerate(list(dict.fromkeys(re.findall(r"\d[\d'’.,]*", question)))[:5], start=1):
+    for i, tok in enumerate(question_figures(question, f)[0][:5], start=1):  # not "911" in "Porsche 911"
         shown = tok.rstrip(".,")
         money = re.search(r"(?:CHF|Fr\.?|SFr\.?)\s*" + re.escape(shown) + r"|" + re.escape(shown) + r"\s*(?:CHF|Fr\b|francs|Franken)",
                           question, re.I)
@@ -450,7 +469,8 @@ def _tidy(text: str | None) -> str | None:
     """'CHF {x}' with a value that already says CHF would read 'CHF CHF 125'."""
     if not text:
         return text
-    return re.sub(r"\bCHF\s+CHF\b", "CHF", re.sub(r"\bCHF\s*(\{[a-z0-9_]+\})", r"\1", text))
+    text = re.sub(r"\bCHF\s+CHF\b", "CHF", re.sub(r"\bCHF\s*(\{[a-z0-9_]+\})", r"\1", text))
+    return re.sub(r"(\{[a-z0-9_]+\})\s*CHF\b", r"\1", text)  # "{goal_target} CHF" would read "CHF 44'990 CHF"
 
 
 def figures_in(text: str, slots: number_slots.Slots) -> list[dict]:
@@ -557,7 +577,9 @@ def echo_question(msg: dict, question: str, slots: number_slots.Slots) -> tuple[
     word still counts as made up. Text inside placeholders is never touched."""
     percent = re.search(r"%|percent|prozent|pourcent|per cent", question, re.I)  # "20%" for their "20 percent"
     found = [m.group(0) for m in number_slots._NUMBER_WORD.finditer(question)]
-    found += [t.rstrip(".,") for t in re.findall(r"\d[\d'’.,]*", question)]
+    # Names with numbers ("GT3", "3a", "Porsche 911" in a price question) may be repeated only as a whole.
+    figures, names = question_figures(question)
+    found += figures + names
     found = [x for x in dict.fromkeys(found) if x]
     if not found:
         return msg, slots
@@ -576,7 +598,7 @@ def echo_question(msg: dict, question: str, slots: number_slots.Slots) -> tuple[
         for token in sorted(found, key=len, reverse=True):
             word = token[0].isalpha()
             pattern = (r"\b" + re.escape(token) + r"\b") if word else (
-                r"(?<![\w'’.,])" + re.escape(token) + (r"(?:\s?%)?" if percent else "") + r"(?![\w'’]|[.,]\d)")
+                r"(?<![\w'’.,\[])" + re.escape(token) + (r"(?:\s?%)?" if percent else "") + r"(?![\w'’\]]|[.,]\d)")  # never a citation "[3]"
             text = re.sub(r"\{[^{}]*\}|" + pattern,
                           lambda m: m.group(0) if m.group(0).startswith("{") else "{" + name_for(m.group(0)) + "}",
                           text, flags=re.I if word else 0)
@@ -1049,7 +1071,9 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
         web_status = "off"
     elif websearch.ENABLED and llm.ENABLED and web_allowed and websearch.worth_asking(question):
         query = await websearch.plan_query(question, f)
-        found = await websearch.search(query, "de" if NON_ENGLISH.search(question) else "en") if query else []
+        # Swiss prices are on Swiss (German-language) pages, whatever language the customer asks in.
+        price = websearch.asks_price(question, f)
+        found = await websearch.search(query, "de" if price or NON_ENGLISH.search(question) else "en") if query else []
         if found:
             web, web_status = {"query": query, "results": found}, "found"
             exact = {"text": None, "links": exact["links"]}  # the general answer, with their own figures alongside

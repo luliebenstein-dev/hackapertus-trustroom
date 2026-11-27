@@ -86,6 +86,24 @@ GENERAL = re.compile(
 EXPLICIT = re.compile(r"\b(search|google\w*|internet|web|look (?:it )?up|lookup|nachschau\w*|nachsehen|recherch\w*|"
                       r"im netz|such(?:e|en|st|t)|durchsuch\w*|find out|herausfinden)\b", re.I)  # not "such as", not "online shops"
 
+# A price question ("What does a Porsche 911 GT3 RS cost?", "Ich will auf einen Tesla sparen"): the product's price is
+# general knowledge. Only the product goes out, never who asks or what they have.
+PRICE = re.compile(
+    r"\b(price\w*|preis\w*|kostet|kosten|costs?|how expensive|wie teuer|wie viel kostet|"
+    r"save (?:up )?for|saving (?:up )?for|sparen (?:auf|für)|spare (?:auf|für)|anspar\w*|"
+    r"(?:auf|für) (?:einen|eine|ein|den|die|das)\b.{1,40}\bsparen|want to buy|möchte\b.{1,40}\bkaufen|will\b.{1,40}\bkaufen)\b",
+    re.I)
+
+
+def asks_price(question: str, facts: dict | None = None) -> bool:
+    """A question about what something costs, or the wish to save for a thing that isn't the customer's goal yet."""
+    if not question or not PRICE.search(question):
+        return False
+    dream = ((facts or {}).get("dream") or {}).get("name") or ""
+    explicit = re.search(r"\b(price\w*|preis\w*|kostet|costs?|how expensive|wie teuer|wie viel kostet)\b", question, re.I)
+    return bool(explicit) or not (dream and dream.lower() in question.lower())
+
+
 ROUTER_PROMPT = """You decide whether a customer's question to their bank's assistant needs general, public knowledge
 that is not in their own bank data: Swiss laws and limits, official rates, how a product or rule works.
 
@@ -94,6 +112,9 @@ in the same language as the question (an English question gets an English query,
 accounts, employer or payees, nothing about their situation, only the general topic.
 Prices of products, current rates and comparisons are general knowledge too ("Tesla Model Y Preis Schweiz").
 If the customer only asks whether you can search the web at all, reply NONE.
+If they name a product or thing they want to buy or save for (a car model, a watch, a bike, a trip), the query is
+only that product's current price in Switzerland, e.g. "Porsche 911 GT3 RS Preis Schweiz". Keep the model name and
+its model number exactly; nothing about who wants it or why.
 If the answer is only in their own data (their balance, their spending, their payments), reply NONE.
 
 Reply with the query or NONE, nothing else."""
@@ -147,7 +168,16 @@ _NUMBER = re.compile(r"\b\d[\d'’.,]*\b")
 _YEAR = re.compile(r"^(19|20)\d\d$")
 
 
-def sanitize(query: str | None, facts: dict) -> str | None:
+def _own_amounts(facts: dict) -> set[str]:
+    """Whole francs of the customer's own figures (balances, goal, income): never kept as a "model number"."""
+    values = [a.get("balance") for a in facts.get("accounts") or []]
+    values += [(facts.get("dream") or {}).get(k) for k in ("target", "saved", "remaining")]
+    values += [g.get(k) for g in facts.get("goals") or [] for k in ("current", "target")]
+    values += [(facts.get("money_left") or {}).get(k) for k in ("after_bills", "balance")]
+    return {str(int(abs(v))) for v in values if isinstance(v, (int, float))}
+
+
+def sanitize(query: str | None, facts: dict, product: bool = False) -> str | None:
     """The query with everything personal removed, or None if nothing sensible is left."""
     if not query:
         return None
@@ -157,7 +187,15 @@ def sanitize(query: str | None, facts: dict) -> str | None:
         return None
     for pattern in (_IBAN, _EMAIL, _URL, _AMOUNT):
         q = pattern.sub(" ", q)
-    q = _NUMBER.sub(lambda m: m.group(0) if _YEAR.match(m.group(0)) else " ", q)  # years help, amounts don't
+    own = _own_amounts(facts) if product else set()
+
+    def keep(m: re.Match) -> str:
+        n = m.group(0)
+        if _YEAR.match(n):
+            return n  # years help, amounts don't
+        # A product's model number ("Porsche 911", "iPhone 17"): short, without separators, not one of their figures.
+        return n if product and re.fullmatch(r"\d{1,4}", n) and n not in own else " "
+    q = _NUMBER.sub(keep, q)
     for term in personal_terms(facts):
         q = re.sub(r"(?<!\w)" + re.escape(term) + r"(?!\w)", " ", q, flags=re.I)
     q = re.sub(r"[^\w\s\-äöüÄÖÜàéèç.]", " ", q)
@@ -168,11 +206,12 @@ def sanitize(query: str | None, facts: dict) -> str | None:
 
 def worth_asking(question: str) -> bool:
     """Whether to ask Apertus at all if a search would help (a general question, or an explicit wish to search)."""
-    return bool(GENERAL.search(question) or EXPLICIT.search(question))
+    return bool(GENERAL.search(question) or EXPLICIT.search(question) or PRICE.search(question))
 
 
 async def plan_query(question: str, facts: dict) -> str | None:
     """Apertus decides whether to search and writes the query; the code then cleans it (sanitize)."""
+    product = asks_price(question, facts)  # a price question: the product's model number may stay
     if not (ENABLED and llm.ENABLED):
         return None
     hint = ("\n\nThe customer explicitly asked for a web search: reply with a query for the general part of the "
@@ -185,7 +224,7 @@ async def plan_query(question: str, facts: dict) -> str | None:
     except Exception as error:  # noqa: BLE001 - no search is always a safe answer
         print(f"search planning failed: {error}", flush=True)
         return None
-    return sanitize(raw, facts)
+    return sanitize(raw, facts, product=product)
 
 
 def _domain(url: str) -> str:
