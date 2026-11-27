@@ -1,98 +1,103 @@
-// The simple view: not the boxes of the other views with less in them, but one calm page you can take in
-// at a glance. A traffic light (fine / worth noting / act now), then only what needs doing, in plain words.
-// On a wide screen: traffic light and money on the left, the to-dos on the right; everything fits one screen.
+// The simple view: not the boxes of the other views with less in them, but one calm column you can take in at a
+// glance. What matters today in one sentence, the money that is left until payday as one big number, then at most
+// three things to do, each with one button. No charts, no tables, no colour fields: status colours are small dots.
 
-import { chf, day, daysUntil, h, icon, iconEl } from "./util.js";
+import { chf, day, daysUntil, h, iconEl } from "./util.js";
 
-const LIGHT = {
-  good: { word: "You're doing fine", icon: "check", step: 0 },
-  attention: { word: "A few things worth noting", icon: "eye", step: 1 },
-  urgent: { word: "This needs your attention now", icon: "alert", step: 2 },
+const STATUS = {
+  good: { label: "All good", title: "Nothing needs doing right now" },
+  attention: { label: "Worth a look", title: "A few things are worth a look" },
+  urgent: { label: "Act now", title: "One thing needs you today" },
 };
-const STEPS = ["Fine", "Worth noting", "Act now"];
+const MAX_TODO = 3; // spec §3c: at most three next steps at once
 
 /** ctx: { facts, narrative, nav(path), track(kind, extra), showSupport } */
 export function renderSimple(ctx) {
   const f = ctx.facts;
-  const light = LIGHT[f.status];
+  const st = STATUS[f.status] || STATUS.good;
   const todo = f.alerts.filter((a) => a.severity === "urgent" || a.severity === "attention");
-  const info = f.alerts.filter((a) => a.severity === "info");
   const fine = f.alerts.filter((a) => a.severity === "good");
-  const go = (path, module) => () => { ctx.track("trace", { module }); ctx.nav(path); };
+  const compose = (piece, alert) => JSON.stringify(alert ? { piece, alert } : { piece });
 
-  const status = h("section", { class: `sv-status sev-${f.status}`, "data-module": "status" },
-    h("div", { class: "sv-light", html: icon(light.icon, 44) }),
-    h("h2", { class: "sv-word" }, light.word),
-    h("p", { class: "sv-sentence" }, ctx.narrative?.text || h("span", { class: "skeleton" }, " ")),
-    h("div", { class: "sv-scale", "aria-hidden": "true" }, STEPS.map((s, i) => h("span", { class: i === light.step ? "on" : "" }, s))));
+  // The single most urgent thing is the head of the page, with its own button; everything else follows below.
+  const lead = f.status === "urgent" ? todo.find((a) => a.severity === "urgent") : null;
+  const status = h("section", { class: `sp-card sp-status sev-${f.status}`, "data-module": "status" },
+    h("span", { class: "sp-pill" }, st.label),
+    h("h2", { class: "sp-title" }, st.title),
+    h("p", { class: "sp-sentence sv-sentence" }, ctx.narrative?.text || h("span", { class: "skeleton" }, " ")),
+    lead ? h("div", { class: "sp-lead", "data-module": "actions" },
+      h("div", { class: "sp-todo-text" },
+        h("button", { class: "compose-link sp-todo-title", type: "button", "data-compose": compose("actions", lead.id), title: "See how this fits together" }, lead.title),
+        h("span", { class: "sp-todo-why" }, lead.why || lead.simple)),
+      lead.action ? actionButton(lead) : null) : null);
 
   const ml = f.money_left;
-  const payday = f.payday
-    ? h("section", { class: "sv-block sv-payday", "data-module": "money_left" },
-        h("div", { class: "sv-payday-line" },
-          h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "money_left" }), title: "See how this fits together" }, "Left until payday"),
-          h("b", { class: ml.after_bills < 0 ? "neg" : "" }, chf(ml.after_bills, { round: true }))),
-        h("div", { class: "sv-bar" }, h("div", { style: { width: `${Math.max(Math.min(ml.after_bills / Math.max(ml.balance, 1), 1), 0) * 100}%` } })),
-        h("p", { class: "muted small" }, `After all your bills, until ${day(ml.until)} (${ml.days} days).`),
+  const share = Math.max(Math.min(ml.after_bills / Math.max(ml.balance, 1), 1), 0);
+  const money = f.payday
+    ? h("section", { class: "sp-card sp-money-card", "data-module": "money_left" },
+        h("div", { class: "sp-money-label" },
+          h("button", { class: "compose-link", type: "button", "data-compose": compose("money_left"), title: "See how this fits together" }, "Left until payday"),
+          h("span", {}, day(ml.until))),
+        h("div", { class: `sp-money ${ml.after_bills < 0 ? "neg" : ""}` }, chf(ml.after_bills, { round: true })),
+        h("div", { class: "sp-money-sub" },
+          ml.after_bills >= 0
+            ? `for ${ml.days} days, that is about ${chf(ml.per_day, { round: ml.per_day >= 20 })} a day`
+            : `more in bills than on your account, ${ml.days} days to go`),
+        h("div", { class: "sp-bar", role: "img", "aria-label": `${Math.round(share * 100)}% of your balance is left after the bills` },
+          h("span", { style: { width: `${share * 100}%` } })),
         details("How is this calculated?", h("div", { class: "breakdown" },
           h("div", { class: "row" }, h("span", {}, ml.account_name), h("span", { class: "num" }, chf(ml.balance))),
           ml.bills.map((b) => h("div", { class: "row sub" }, h("span", {}, `− ${b.payee}, ${day(b.due_date, { weekday: false })}`), h("span", { class: "num" }, chf(-b.amount)))),
           h("div", { class: "row total" }, h("span", {}, "Left"), h("span", { class: "num" }, chf(ml.after_bills)))), ctx, "money_left"))
     : null;
 
-  const soon = f.upcoming_30.filter((u) => daysUntil(u.due_date, f.today) <= 7);
-  const coming = soon.length
-    ? h("section", { class: "sv-block sv-coming", "data-module": "upcoming" },
-        details(`This week: ${soon.length} payment${soon.length > 1 ? "s" : ""}, ${chf(soon.reduce((s, u) => s + u.amount, 0), { round: true })}`,
-          h("ul", { class: "sv-list" }, soon.map((u) => h("li", {}, h("span", {}, `${day(u.due_date)} · ${u.payee}`), h("b", {}, chf(u.amount, { round: u.amount >= 100 }))))), ctx, "upcoming"))
-    : null;
-
-  const fineSection = fine.length || info.length
-    ? h("section", { class: "sv-block sv-fine" },
-        h("ul", {}, fine.map((a) => h("li", {}, iconEl("check", 18), a.title)),
-          info.map((a) => h("li", { class: "info" }, iconEl("info", 18), a.title))))
-    : null;
-
-  const todoSection = h("section", { class: "sv-block sv-todo-block", "data-module": "actions" },
-    h("h3", {}, todo.length === 0 ? "Nothing to do right now" : todo.length === 1 ? "One thing to do" : `${todo.length} things to look at`),
-    todo.length
-      ? todoList(todo)
+  const others = todo.filter((a) => a !== lead);
+  const shown = others.slice(0, Math.max(MAX_TODO - (lead ? 1 : 0), others.filter((a) => a.severity === "urgent").length)); // urgent ones never fold away
+  const rest = others.slice(shown.length);
+  function actionButton(a) {
+    return h("button", { class: "btn btn-primary btn-small", type: "button", onclick: () => {
+      ctx.track("trace", { module: "actions" });
+      if (a.action.url) window.open(a.action.url, "_blank", "noopener"); else ctx.nav(a.action.path);
+    } }, a.action.label);
+  }
+  const todoItem = (a) => h("li", { class: `sev-${a.severity}` },
+    h("div", { class: "sp-todo-text" },
+      h("button", { class: "compose-link sp-todo-title", type: "button", "data-compose": compose("actions", a.id), title: "See how this fits together" }, a.title),
+      h("span", { class: "sp-todo-why" }, a.why || a.simple)),
+    a.action ? actionButton(a) : null);
+  const todoSection = lead && !others.length ? null : h("section", { class: "sp-card sp-todo-card", "data-module": lead ? null : "actions" },
+    h("h3", { class: "sp-h" }, lead ? "Also on your list" : todo.length === 0 ? "Nothing to do right now" : todo.length === 1 ? "One thing to do" : "What to do"),
+    others.length
+      ? [h("ol", { class: "sp-todo" }, shown.map(todoItem)),
+         rest.length ? details(`${rest.length} more, not urgent`, h("ol", { class: "sp-todo" }, rest.map(todoItem)), ctx, "actions") : null]
       : h("p", { class: "muted" }, "Enjoy your day."));
 
-  // Spec §3c: at most 3 next steps at once; 🔴 are never collapsed.
-  function todoList(items) {
-    const urgent = items.filter((a) => a.severity === "urgent");
-    const shownCount = Math.max(urgent.length, 3);
-    const first = items.slice(0, shownCount), rest = items.slice(shownCount);
-    return h("div", {}, todoItems(first, 1),
-      rest.length ? details(`and ${rest.length} more`, todoItems(rest, shownCount + 1), ctx, "actions") : null);
-  }
+  const soon = f.upcoming_30.filter((u) => daysUntil(u.due_date, f.today) <= 7);
+  const week = soon.length
+    ? h("section", { class: "sp-card sp-week", "data-module": "upcoming" },
+        h("div", { class: "sp-h-row" }, h("h3", { class: "sp-h" }, "This week"),
+          h("span", { class: "sp-h-total" }, chf(soon.reduce((s, u) => s + u.amount, 0), { round: true }))),
+        h("ul", {}, soon.map((u) => h("li", {},
+          h("span", { class: "sp-week-day" }, day(u.due_date, { weekday: true })),
+          h("span", { class: "sp-week-payee" }, u.payee),
+          h("b", {}, chf(u.amount, { round: u.amount >= 100 }))))))
+    : null;
 
-  function todoItems(items, start) {
-    return h("ol", { class: "sv-todo", start, style: { counterReset: `todo ${start - 1}` } }, items.map((a) =>
-          h("li", { class: `sev-${a.severity}` },
-            h("div", { class: "sv-todo-text" }, h("b", {}, h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "actions", alert: a.id }), title: "See how this fits together" }, a.title)), h("span", {}, a.why || a.simple),
-              a.step ? h("span", { class: "sv-step" }, a.step, a.effort ? h("span", { class: "effort" }, iconEl("clock", 12), a.effort) : null) : null),
-            a.action ? h("button", { class: "btn btn-primary btn-small", onclick: () => {
-              ctx.track("trace", { module: "actions" });
-              if (a.action.url) window.open(a.action.url, "_blank", "noopener"); else ctx.nav(a.action.path);
-            } }, a.action.label, iconEl("arrow", 14)) : null)));
-  }
+  const good = fine.length
+    ? h("section", { class: "sp-fine" }, fine.slice(0, 2).map((a) => h("span", {}, iconEl("check", 16), a.title)))
+    : null;
 
   const help = ctx.showSupport
-    ? h("section", { class: "sv-help", "data-module": "support" },
+    ? h("section", { class: "sp-help", "data-module": "support" },
         iconEl("heart", 18),
         h("div", {},
-          h("b", {}, "You don't have to do this alone."),
-          h("span", {}, " Free, confidential advice: "),
+          h("b", {}, "You don't have to do this alone. "),
+          "Free, confidential advice: ",
           h("a", { href: "https://www.budgetberatung.ch", target: "_blank", rel: "noopener" }, "Budgetberatung Schweiz"), " and ",
           h("a", { href: "https://www.schulden.ch", target: "_blank", rel: "noopener" }, "Schuldenberatung Schweiz"), "."))
     : null;
 
-  return h("div", { class: "simple-view" },
-    h("div", { class: "sv-grid" },
-      h("div", { class: "sv-col" }, status, payday, coming, fineSection),
-      h("div", { class: "sv-col" }, todoSection, help)));
+  return h("div", { class: "sp simple-view" }, status, money, todoSection, week, good, help);
 }
 
 function details(summary, content, ctx, module) {

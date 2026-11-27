@@ -9,7 +9,7 @@ import { api, setToken } from "./api.js";
 import { installTooltip } from "./charts.js";
 import { renderCalm } from "./calm.js";
 import { renderChat, resetChat } from "./chat.js";
-import { dreamMini, THEMES } from "./dream.js";
+import { dreamHero, THEMES } from "./dream.js";
 import { closeComposition, composeAttr, composeTarget, initComposer, openComposition } from "./composer.js";
 import { addWidget, connect, isEmbedded, logoutStandalone, navigate, standaloneLogin } from "./host.js";
 import { renderMemory } from "./memory.js";
@@ -171,21 +171,20 @@ function render() {
   document.body.classList.toggle("calm", calm);
   document.body.classList.toggle("large-text", Boolean(room.profile.ui?.large_text));
 
-  const tabButton = (id, label, ic) => h("button", { class: `tab ${tab === id ? "on" : ""}`, role: "tab", "aria-selected": tab === id ? "true" : "false",
-    onclick: () => { if (tab !== id) { tab = id; settingsOpen = false; render(); } } }, iconEl(ic, 16), h("span", { class: "label" }, label));
+  // The header: who it is for on the left; three quiet tools of one kind on the right.
+  const tool = (cls, label, ic, onclick, extra = {}) => h("button", { class: `util-btn ${cls}`, type: "button", onclick, ...extra },
+    iconEl(ic, 16), label ? h("span", { class: "label" }, label) : null);
   const header = h("header", { class: "room-header" },
     h("div", { class: "room-id" },
-      h("div", { class: "eyebrow" }, iconEl("shield", 14), " Your TrustRoom"),
-      h("div", { class: "room-title" }, tab === "chat" ? "Chat" : tab === "memory" ? "Memory" : standard ? "Standard view" : `For ${f.customer.first_name}`)),
+      h("div", { class: "eyebrow" }, iconEl("shield", 13), "Private, inside your bank"),
+      h("h1", { class: "room-title" }, standard && tab === "room" ? "Standard view" : `${f.customer.first_name}'s TrustRoom`)),
     h("div", { class: "header-actions" },
-      h("button", { class: `calm-btn ${calm ? "on" : ""}`, "aria-pressed": calm ? "true" : "false",
-        title: calm ? "Leave calm mode" : "Feeling overwhelmed? A calm page with only what matters today",
-        onclick: () => setCalm(!calm) }, iconEl("heart", 16), h("span", { class: "label" }, calm ? "Calm on" : "Calm")),
-      h("div", { class: "tabs", role: "tablist" }, tabButton("room", "My TrustRoom", "grid"), tabButton("chat", "Chat", "chat"), tabButton("memory", "Memory", "memory")),
-      tab === "room" && !calm ? h("button", { class: `std-toggle ${standard ? "on" : ""}`, title: standard ? "Back to my personal view" : "Show the standard view (the same for every customer)",
-        onclick: () => { standard = !standard; settingsOpen = false; section = "overview"; render(); window.scrollTo(0, 0); } },
-        iconEl(standard ? "sparkle" : "grid", 16), h("span", { class: "label" }, standard ? "My view" : "Standard view")) : null,
-      h("button", { class: "icon-btn", title: "Personalise", "aria-label": "Personalise", onclick: toggleSettings, html: icon("gear", 20) })));
+      tool(`calm-btn ${calm ? "on" : ""}`, calm ? "Calm on" : "Calm", "heart", () => setCalm(!calm),
+        { "aria-pressed": calm ? "true" : "false", title: calm ? "Leave calm mode" : "Feeling overwhelmed? A calm page with only what matters today" }),
+      !calm ? tool(`std-toggle ${standard ? "on" : ""}`, standard ? "My view" : "Standard view", standard ? "sparkle" : "grid",
+        () => { standard = !standard; tab = "room"; settingsOpen = false; section = "overview"; render(); window.scrollTo(0, 0); },
+        { "aria-pressed": standard ? "true" : "false", title: standard ? "Back to my personal view" : "Show the standard view (the same for every customer)" }) : null,
+      tool("icon-only", null, "gear", toggleSettings, { title: "Personalise", "aria-label": "Personalise" })));
 
   let content;
   if (tab === "room" && calm) {
@@ -222,9 +221,29 @@ function render() {
     ` Calculated from your ${f.booking_count.toLocaleString("de-CH")} bookings and accounts, as of ${f.today}. Your TrustRoom profile stays inside the bank.`,
     !isEmbedded ? h("button", { class: "link", onclick: logoutStandalone }, " Switch customer") : null);
 
-  root.replaceChildren(h("div", { class: `room room-${tab}` }, header, ...content.filter(Boolean), feedbackBar, foot), settingsOpen ? renderSettings() : "");
+  root.replaceChildren(h("div", { class: `room room-${tab}` }, header, calm && tab === "room" ? null : renderNav(layout), ...content.filter(Boolean), feedbackBar, foot),
+    settingsOpen ? renderSettings() : "");
   if (tab === "room" && !standard) observe([...root.querySelectorAll(".room [data-module]")]);
   else observe([]);
+}
+
+/** One navigation row: the sections of the room on the left, the two tools (Chat, Memory) on the right. */
+function renderNav(layout) {
+  const personal = !standard;
+  const simple = !standard && layout.mode === "simple";
+  const sections = simple ? [{ id: "overview", label: "Today" }] : (layout.sections?.length ? layout.sections : [{ id: "overview", label: "Overview" }]);
+  const item = (label, on, onclick, lead) => h("button", { class: `nav-tab ${on ? "on" : ""}`, type: "button", "aria-current": on ? "page" : null,
+    "aria-label": label, title: label, onclick }, lead, h("span", { class: "nav-label" }, label));
+  const goalArt = room.facts.dream ? h("span", { class: "nav-art", html: (THEMES[room.facts.dream.kind] || THEMES.other).art }) : null;
+  return h("nav", { class: "room-nav", "aria-label": "Your TrustRoom" },
+    h("div", { class: "nav-group" }, sections.map((s) => item(s.label, tab === "room" && section === s.id, () => {
+      tab = "room"; section = s.id; settingsOpen = false;
+      if (personal) track("toggle", { module: s.id === "goal" ? "dream" : "status" });
+      render(); window.scrollTo(0, 0);
+    }, s.id === "goal" ? goalArt : null))),
+    h("div", { class: "nav-group nav-tools" },
+      item("Chat", tab === "chat", () => { if (tab !== "chat") { tab = "chat"; settingsOpen = false; render(); } }, iconEl("chat", 15)),
+      item("Memory", tab === "memory", () => { if (tab !== "memory") { tab = "memory"; settingsOpen = false; render(); } }, iconEl("memory", 15))));
 }
 
 function sectionedRoom(layout) {
@@ -232,22 +251,17 @@ function sectionedRoom(layout) {
   const sections = layout.sections || [{ id: "overview", label: "Overview" }];
   if (!sections.some((s) => s.id === section)) section = "overview";
   const status = MODULES.status(moduleCtx()).body;
-  const nav = sections.length > 1 ? h("nav", { class: "sections", "aria-label": "Sections" }, sections.map((s) =>
-    h("button", { class: `section-tab ${s.id === section ? "on" : ""} ${s.id === "goal" ? "goal-tab" : ""}`, type: "button",
-      onclick: () => { section = s.id; if (personal) track("toggle", { module: s.id === "goal" ? "dream" : "status" }); render(); } },
-      s.id === "goal" && room.facts.dream ? h("span", { class: "section-art", html: (THEMES[room.facts.dream.kind] || THEMES.other).art }) : null,
-      s.label))) : null;
   const mods = layout.modules.filter((m) => m.section === section);
-  const mini = section === "overview" && room.facts.dream && sections.some((s) => s.id === "goal")
-    ? dreamMini(room.facts.dream, () => { section = "goal"; if (personal) track("expand", { module: "dream" }); render(); })
+  // A goal the customer named as a topic is the centre of their overview, not a strip above it.
+  const hero = section === "overview" && room.facts.dream && sections.some((s) => s.id === "goal")
+    ? dreamHero(room.facts.dream, () => { section = "goal"; if (personal) track("expand", { module: "dream" }); render(); window.scrollTo(0, 0); })
     : null;
   return [
     personal ? h("div", { id: "suggestions" }, renderSuggestions(layout.suggestions)) : h("div", { class: "std-banner" }, iconEl("info", 16),
       h("span", {}, " The standard view, the same for every customer. Your personal view is unchanged. "),
       h("button", { class: "link", onclick: () => { standard = false; section = "overview"; render(); } }, "Back to my view")),
     h("div", { "data-module": "status" }, status),
-    nav,
-    mini,
+    hero,
     h("main", { class: `grid12 mode-${layout.mode}` }, pack(mods).map((m) => card(m, { personal }))),
     section === "overview" && personal ? renderMore(layout) : null,
   ];
@@ -286,6 +300,10 @@ function renderSuggestions(list) {
 function renderMore(L) {
   const extra = [...L.more, ...L.unavailable].filter((m) => !(L.mode === "simple" && SIMPLE_BUILT_IN.has(m.id)));
   if (!extra.length) return null;
+  if (L.mode === "simple") {  // calm: one link, the choices only when asked for
+    return h("details", { class: "more-for-you more-simple" }, h("summary", {}, "Show more on this page"),
+      h("div", { class: "more-chips" }, extra.map((m) => h("button", { class: "chip small-chip", onclick: () => addModule(m) }, iconEl("plus", 13), m.title))));
+  }
   return h("section", { class: "more-for-you" },
     h("span", { class: "muted small" }, L.mode === "simple" ? "Want to see more?" : "Add to your TrustRoom:"),
     extra.map((m) => h("button", { class: "chip small-chip", onclick: () => addModule(m) }, iconEl("plus", 13), m.title)));

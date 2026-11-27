@@ -101,9 +101,11 @@ You write the one headline at the top of a customer's personal space in their e-
 2. No greeting and no name. No lists, no line breaks.
 3. {rules}
 4. Use only what the placeholders say. No advice of your own, no credit products, no investments.
-5. Start with the most important open point. A placeholder that holds a title is the object of your sentence,
-   e.g. "First up: {{first_point}}." Never put it after a verb like "resolve" or "handle".
-6. Do not list good news. Do not count open points when there are none.
+5. If {{first_point}} is listed, start with it as the object of a calm, natural sentence, e.g.
+   "Most important right now: {{first_point}}." Never put it after a verb like "resolve" or "handle". Then, if
+   {{left_until_payday}} is listed, add what is left, e.g. "After your bills, {{left_until_payday}} remain until {{payday}}."
+6. If {{first_point}} is not listed, nothing needs doing: say so plainly, e.g. "Nothing needs doing right now;
+   {{left_until_payday}} remain until {{payday}}." Do not list good news. Never write "First up".
 7. Style: {tone}
 </rules>
 

@@ -67,6 +67,8 @@ SECTION = {"actions": "overview", "kpis": "overview", "money_left": "overview", 
            "cashflow": "spending", "networth": "wealth", "yearly": "wealth", "performance": "wealth",
            "allocation": "wealth", "mortgage": "wealth", "fees": "spending"}
 SECTION_LABEL = {"overview": "Overview", "goal": "My goal", "spending": "Spending", "wealth": "Wealth"}
+# The detailed view is for people who read charts: assets and cash flow open the overview, full width.
+OVERVIEW_CHARTS = {"detailed": {"networth": 12, "cashflow": 12}}
 # Width on a 12-column grid, per view. Rows are planned so cards fill them without gaps.
 SIZE = {
     "balanced": {"actions": 6, "kpis": 6, "money_left": 6, "upcoming": 6, "goals": 6, "support": 6, "dream": 12,
@@ -138,7 +140,8 @@ def build_layout(profile: dict, facts: dict) -> dict:
         title = facts["dream"]["name"] if module_id == "dream" else m.title
         modules.append({"id": module_id, "title": title, "reason": reason,
                         "wide": module_id in WIDE[mode], "learned": round(learned, 2),
-                        "section": SECTION.get(module_id, "top"), "size": SIZE[mode].get(module_id, 12),
+                        "section": "overview" if module_id in OVERVIEW_CHARTS.get(mode, {}) else SECTION.get(module_id, "top"),
+                        "size": OVERVIEW_CHARTS.get(mode, {}).get(module_id) or SIZE[mode].get(module_id, 12),
                         "protected": module_id in protected})
 
     visible = [x for x in modules if x["id"] not in hidden]
