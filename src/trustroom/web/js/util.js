@@ -79,40 +79,48 @@ export function relDay(iso, today) {
 }
 
 const path = (d) => `<path d="${d}"/>`;
+const circle = (cx, cy, r) => `<circle cx="${cx}" cy="${cy}" r="${r}"/>`;
+// One drawn set: 24px grid, 1.7 stroke, round joins. Same corner radii and optical weight everywhere.
 const ICONS = {
-  check: path("M5 12.5l4.2 4.2L19 7"),
-  eye: path("M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z") + '<circle cx="12" cy="12" r="3"/>',
-  alert: path("M12 3l10 18H2L12 3z") + path("M12 10v5") + path("M12 18h.01"),
-  gear: '<circle cx="12" cy="12" r="3"/>' + path("M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"),
-  pin: path("M12 17v5") + path("M5 17h14l-2-4V4H7v9l-2 4z"),
-  hide: path("M3 3l18 18") + path("M10.6 6.1A10 10 0 0112 6c6.4 0 10 6 10 6a17 17 0 01-3.2 3.9M6.6 6.6C3.7 8.4 2 12 2 12s3.6 6 10 6a9.7 9.7 0 005.4-1.6"),
-  arrow: path("M5 12h14") + path("M13 6l6 6-6 6"),
-  info: '<circle cx="12" cy="12" r="9"/>' + path("M12 11v5") + path("M12 8h.01"),
-  heart: path("M12 20s-7-4.4-9-9a5 5 0 019-3 5 5 0 019 3c-2 4.6-9 9-9 9z"),
-  sparkle: path("M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z") + path("M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"),
-  close: path("M6 6l12 12") + path("M18 6L6 18"),
-  list: path("M8 6h13M8 12h13M8 18h13") + path("M3 6h.01M3 12h.01M3 18h.01"),
-  chart: path("M3 3v18h18") + path("M7 15l4-4 3 3 5-6"),
-  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/>' + path("M3 10h18M8 3v4M16 3v4"),
-  wallet: '<rect x="3" y="6" width="18" height="14" rx="2"/>' + path("M16 13h2M3 10h18"),
-  shield: path("M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z") + path("M9 12l2 2 4-4"),
+  check: path("M5 12.5l4.2 4.2L19 7.2"),
+  eye: path("M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z") + circle(12, 12, 2.8),
+  alert: path("M10.3 4.3a2 2 0 013.4 0l7.5 13a2 2 0 01-1.7 3H4.5a2 2 0 01-1.7-3z") + path("M12 9.5v4") + path("M12 16.8h.01"),
+  gear: path("M4 7h9M17 7h3M4 17h3M11 17h9") + circle(15, 7, 2.2) + circle(9, 17, 2.2),
+  pin: path("M12 16.5V21") + path("M8 3.5h8l-1 6 3 3.5v1.5H6V13l3-3.5z"),
+  hide: path("M3.5 3.5l17 17") + path("M10.4 5.6A9.6 9.6 0 0112 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 01-2.9 3.6M6.7 6.8C4 8.5 2.5 12 2.5 12s3.5 6.5 9.5 6.5a9 9 0 004.6-1.2") + path("M9.9 9.9a3 3 0 004.2 4.2"),
+  arrow: path("M5 12h14") + path("M13.5 6.5L19 12l-5.5 5.5"),
+  info: circle(12, 12, 9) + path("M12 11v5.5") + path("M12 7.8h.01"),
+  heart: path("M12 20s-7.2-4.4-8.9-9A4.8 4.8 0 0112 7.3 4.8 4.8 0 0120.9 11C19.2 15.6 12 20 12 20z"),
+  sparkle: path("M9.5 18h5M10.5 21h3") + path("M12 3a6 6 0 00-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0012 3z"),
+  close: path("M6.5 6.5l11 11") + path("M17.5 6.5l-11 11"),
+  list: path("M9 6.5h11M9 12h11M9 17.5h11") + path("M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"),
+  chart: path("M4 4v16h16") + path("M7.5 15l3.5-4 3 2.5 5-6"),
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/>' + path("M3.5 10h17M8 3v4M16 3v4"),
+  wallet: '<rect x="3" y="6" width="18" height="14" rx="2.5"/>' + path("M3 10.5h18") + path("M16 15h1.5"),
+  shield: path("M12 3l7.5 2.8V12c0 4.6-3.2 7.7-7.5 9-4.3-1.3-7.5-4.4-7.5-9V5.8z") + path("M9 12.2l2 2 4-4.2"),
   plus: path("M12 5v14M5 12h14"),
-  doc: path("M7 3h7l5 5v13H7z") + path("M14 3v5h5"),
-  clock: '<circle cx="12" cy="12" r="9"/>' + path("M12 7v5l3 2"),
-  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/>' + path("M8 11V8a4 4 0 018 0v3"),
-  download: path("M12 4v12") + path("M7 11l5 5 5-5") + path("M4 20h16"),
-  trash: path("M4 7h16M10 11v6M14 11v6") + path("M6 7l1 13h10l1-13M9 7V4h6v3"),
-  edit: path("M4 20h4L19 9l-4-4L4 16v4z") + path("M13.5 6.5l4 4"),
-  upload: path("M12 16V4") + path("M7 9l5-5 5 5") + path("M4 20h16"),
-  memory: path("M9 3a3 3 0 00-3 3 3 3 0 00-2 5 3 3 0 002 5 3 3 0 003 3h1V3H9z") + path("M15 3a3 3 0 013 3 3 3 0 012 5 3 3 0 01-2 5 3 3 0 01-3 3h-1V3h1z"),
-  search: '<circle cx="11" cy="11" r="7"/>' + path("M20 20l-3.6-3.6"),
-  chat: path("M21 12a8 8 0 01-11.6 7.1L4 20l1.1-4.4A8 8 0 1121 12z"),
-  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
-  phone: path("M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"),
+  doc: path("M7 3h7l5 5v11.5a1.5 1.5 0 01-1.5 1.5h-10A1.5 1.5 0 016 19.5v-15A1.5 1.5 0 017.5 3z") + path("M14 3v5h5"),
+  clock: circle(12, 12, 9) + path("M12 7.5V12l3 2"),
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/>' + path("M8.5 10.5V8a3.5 3.5 0 017 0v2.5"),
+  download: path("M12 4v11") + path("M7.5 10.5L12 15l4.5-4.5") + path("M4.5 19.5h15"),
+  trash: path("M4.5 7h15M10 11v6M14 11v6") + path("M6.5 7l.9 12a1.5 1.5 0 001.5 1.4h6.2a1.5 1.5 0 001.5-1.4l.9-12M9.5 7V4.5h5V7"),
+  edit: path("M4 20h4L18.5 9.5a2.1 2.1 0 00-3-3L5 17v3z") + path("M13.5 8.5l3 3"),
+  upload: path("M12 15.5V4.5") + path("M7.5 9L12 4.5 16.5 9") + path("M4.5 19.5h15"),
+  memory: '<rect x="5" y="3" width="14" height="18" rx="2.5"/>' + path("M9 3v18") + path("M12.5 8h3M12.5 12h3"),
+  search: circle(11, 11, 6.5) + path("M20 20l-4.2-4.2"),
+  chat: path("M20 11.5a7.5 7.5 0 01-10.8 6.7L4 19.5l1.4-4.6A7.5 7.5 0 1120 11.5z"),
+  grid: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/>',
+  phone: path("M5.5 4h3.2l1.8 4.6-2.3 1.4a10.5 10.5 0 005.3 5.3l1.4-2.3 4.6 1.8v3.2a2 2 0 01-2 2A15.5 15.5 0 013.5 6a2 2 0 012-2z"),
+  home: path("M4 10.5L12 4l8 6.5V19a1.5 1.5 0 01-1.5 1.5H15v-5.5H9v5.5H5.5A1.5 1.5 0 014 19z"),
+  receipt: path("M6 3.5h12v17l-3-1.8-3 1.8-3-1.8-3 1.8z") + path("M9.5 8h5M9.5 11.5h5M9.5 15h3"),
+  trend: path("M3.5 17l5.5-5.5 4 4 7.5-7.5") + path("M15 8h5.5v5.5"),
+  send: path("M20.5 3.5L10 14") + path("M20.5 3.5L14 20.5l-4-6.5-6.5-4z"),
+  user: circle(12, 8, 3.8) + path("M4.5 20.5c.8-3.7 3.9-6 7.5-6s6.7 2.3 7.5 6"),
+  sun: circle(12, 12, 4) + path("M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"),
 };
 
 export function icon(name, size = 18) {
-  return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+  return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 }
 
 export const iconEl = (name, size, cls = "") => h("span", { class: `ic ${cls}`, html: icon(name, size) });

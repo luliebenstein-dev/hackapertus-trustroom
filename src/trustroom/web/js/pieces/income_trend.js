@@ -10,7 +10,7 @@ registerPiece("income_trend", (ctx) => {
   return {
     body: h("div", {},
       h("p", { class: "pc-lead" }, `About ${chf(avg, { round: true })} comes in per month. Lowest: ${month(lo.month, { year: true, long: true })} (${chf(lo.income, { round: true })}).`),
-      barChart({ labels: ms.map((m) => month(m.month, { year: true })), series: [{ name: "Income", color: "#2E6B66", values: ms.map((m) => m.income) }], height: 170, tipFmt: (v) => chf(v, { round: true }) })),
+      barChart({ labels: ms.map((m) => month(m.month, { year: true })), series: [{ name: "Income", color: "#1F5C55", values: ms.map((m) => m.income) }], height: 170, tipFmt: (v) => chf(v, { round: true }) })),
     trace: { label: "Money in", path: "/movements?direction=credit" },
   };
 });

@@ -4,7 +4,7 @@ import { registerPiece } from "../puzzle.js";
 import { h, month, pct } from "../util.js";
 import { PAL, svgOpen, txt } from "./plot.js";
 
-const COLORS = [PAL.c1, PAL.c2, PAL.c4, PAL.c5, "#b5838d", "#8aa05b", PAL.c3];
+const COLORS = [PAL.c1, PAL.c2, PAL.c4, PAL.c5, "#8C6C88", "#7F9A5C", PAL.c3];
 
 registerPiece("category_share", (ctx) => {
   const ms = ctx.facts.months.filter((m) => !m.partial).slice(-12), tot = {};

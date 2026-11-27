@@ -12,6 +12,7 @@ import { renderChat, resetChat } from "./chat.js";
 import { dreamHero, THEMES } from "./dream.js";
 import { closeComposition, composeAttr, composeTarget, initComposer, openComposition } from "./composer.js";
 import { addWidget, connect, isEmbedded, logoutStandalone, navigate, standaloneLogin } from "./host.js";
+import { animateIn, countUp, nameMorphs, transition } from "./motion.js";
 import { renderMemory } from "./memory.js";
 import { renderPay, resetPay } from "./pay.js";
 import { MODULES } from "./modules.js";
@@ -167,7 +168,28 @@ function pack(modules) {
 
 // --- Page --------------------------------------------------------------------------------------
 
+// Every change of what is on screen morphs (see motion.js); a new tab or section also lets charts grow in.
+let shown = null;
 function render() {
+  const key = `${tab}|${section}|${standard}|${calm}|${settingsOpen}`;
+  const moved = key.split("|").slice(0, 4).join() !== (shown || "").split("|").slice(0, 4).join();
+  if (shown === null) {
+    shown = key;
+    animateIn();
+    document.body.classList.add("first-paint");  // cards rise in one after another, once
+    setTimeout(() => document.body.classList.remove("first-paint"), 1800);
+    renderNow();
+    root.querySelectorAll(".room > *, .grid12 > .module, .sp > *").forEach((el, i) => el.style.setProperty("--i", Math.min(i, 12)));
+    nameMorphs(root);
+    countUp(root);
+    return;
+  }
+  shown = key;
+  if (moved) animateIn();
+  transition(renderNow);
+}
+
+function renderNow() {
   const f = room.facts;
   const layout = standard ? room.standard_layout : room.layout;
   document.body.dataset.mode = tab === "room" ? (calm ? "calm" : layout.mode) : tab;
@@ -177,14 +199,14 @@ function render() {
   // The header: who it is for on the left; three quiet tools of one kind on the right.
   const tool = (cls, label, ic, onclick, extra = {}) => h("button", { class: `util-btn ${cls}`, type: "button", onclick, ...extra },
     iconEl(ic, 16), label ? h("span", { class: "label" }, label) : null);
-  const header = h("header", { class: "room-header" },
+  const header = h("header", { class: "room-header", "data-vt": "room-header" },
     h("div", { class: "room-id" },
       h("div", { class: "eyebrow" }, iconEl("shield", 13), "Private, inside your bank"),
       h("h1", { class: "room-title" }, standard && tab === "room" ? "Standard view" : `${f.customer.first_name}'s TrustRoom`)),
     h("div", { class: "header-actions" },
       tool(`calm-btn ${calm ? "on" : ""}`, calm ? "Calm on" : "Calm", "heart", () => setCalm(!calm),
         { "aria-pressed": calm ? "true" : "false", title: calm ? "Leave calm mode" : "Feeling overwhelmed? A calm page with only what matters today" }),
-      !calm ? tool(`std-toggle ${standard ? "on" : ""}`, standard ? "My view" : "Standard view", standard ? "sparkle" : "grid",
+      !calm ? tool(`std-toggle ${standard ? "on" : ""}`, standard ? "My view" : "Standard view", standard ? "user" : "grid",
         () => { standard = !standard; tab = "room"; settingsOpen = false; section = "overview"; render(); window.scrollTo(0, 0); },
         { "aria-pressed": standard ? "true" : "false", title: standard ? "Back to my personal view" : "Show the standard view (the same for every customer)" }) : null,
       tool("icon-only", null, "gear", toggleSettings, { title: "Personalise", "aria-label": "Personalise" })));
@@ -208,12 +230,12 @@ function render() {
         .then((r) => { room = { ...room, ...r, facts: r.facts || room.facts }; render(); toast(`Goal saved: ${goal.name}`); }),
       onRoomChanged: () => api.room(true).then((r) => { room = r; narrative = null; render(); loadNarrative(); }).catch(() => {}),
     });
-    content = [h("div", { class: "view-chat" }, chatEl)];
+    content = [h("div", { class: "view-chat", "data-vt": "view" }, chatEl)];
   } else if (tab === "pay") {
     payEl ||= renderPay({ nav: navigate, onSent: afterTransfer });
-    content = [h("div", { class: "view-pay" }, payEl)];
+    content = [h("div", { class: "view-pay", "data-vt": "view" }, payEl)];
   } else if (tab === "memory") {
-    content = [h("div", { class: "view-memory" }, renderMemory({ nav: navigate, llm: room.llm }))];
+    content = [h("div", { class: "view-memory", "data-vt": "view" }, renderMemory({ nav: navigate, llm: room.llm }))];
   } else if (!standard && layout.mode === "simple") {
     const extra = layout.modules.filter((m) => !SIMPLE_BUILT_IN.has(m.id));
     content = [
@@ -238,24 +260,27 @@ function render() {
   else observe([]);
 }
 
+const SECTION_ICON = { overview: "home", today: "sun", spending: "receipt", wealth: "trend", month: "calendar", pension: "shield" };
+
 /** One navigation row: the sections of the room on the left, the two tools (Chat, Memory) on the right. */
 function renderNav(layout) {
   const personal = !standard;
   const simple = !standard && layout.mode === "simple";
   const sections = simple ? [{ id: "overview", label: "Today" }] : (layout.sections?.length ? layout.sections : [{ id: "overview", label: "Overview" }]);
   const item = (label, on, onclick, lead) => h("button", { class: `nav-tab ${on ? "on" : ""}`, type: "button", "aria-current": on ? "page" : null,
-    "aria-label": label, title: label, onclick }, lead, h("span", { class: "nav-label" }, label));
+    "aria-label": label, title: label, onclick }, lead, h("span", { class: "nav-label" }, label),
+    on ? h("span", { class: "nav-ink", "data-vt": "nav-ink", "aria-hidden": "true" }) : null);  // the underline glides to the new tab
+  const lead = (id) => id === "goal" ? goalArt : SECTION_ICON[id] ? iconEl(SECTION_ICON[id], 15) : null;
   const goalArt = room.facts.dream ? h("span", { class: "nav-art", html: (THEMES[room.facts.dream.kind] || THEMES.other).art }) : null;
-  return h("nav", { class: "room-nav", "aria-label": "Your TrustRoom" },
+  return h("nav", { class: "room-nav", "aria-label": "Your TrustRoom", "data-vt": "room-nav" },
     h("div", { class: "nav-group" }, sections.map((s) => item(s.label, tab === "room" && section === s.id, () => {
       tab = "room"; section = s.id; settingsOpen = false;
       if (personal) track("toggle", { module: s.id === "goal" ? "dream" : "status" });
       render(); window.scrollTo(0, 0);
-    }, s.id === "goal" ? goalArt : null))),
+    }, lead(simple ? "today" : s.id)))),
     h("div", { class: "nav-group nav-tools" },
       item("Chat", tab === "chat", () => { if (tab !== "chat") { tab = "chat"; settingsOpen = false; render(); } }, iconEl("chat", 15)),
-      item("Pay", tab === "pay", () => { if (tab !== "pay") { tab = "pay"; settingsOpen = false; render(); } },
-        h("span", { class: "ic", html: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4 18-7z"/></svg>' })),
+      item("Pay", tab === "pay", () => { if (tab !== "pay") { tab = "pay"; settingsOpen = false; render(); } }, iconEl("send", 15)),
       item("Memory", tab === "memory", () => { if (tab !== "memory") { tab = "memory"; settingsOpen = false; render(); } }, iconEl("memory", 15))));
 }
 
@@ -273,8 +298,8 @@ function sectionedRoom(layout) {
     personal ? h("div", { id: "suggestions" }, renderSuggestions(layout.suggestions)) : h("div", { class: "std-banner" }, iconEl("info", 16),
       h("span", {}, " The standard view, the same for every customer. Your personal view is unchanged. "),
       h("button", { class: "link", onclick: () => { standard = false; section = "overview"; render(); } }, "Back to my view")),
-    h("div", { "data-module": "status" }, status),
-    hero,
+    h("div", { "data-module": "status", "data-vt": "status" }, status),
+    hero ? ((hero.dataset.vt = "goal"), hero) : null,
     h("main", { class: `grid12 mode-${layout.mode}` }, pack(mods).map((m) => card(m, { personal }))),
     section === "overview" && personal ? renderMore(layout) : null,
   ];
@@ -289,7 +314,7 @@ function card(m, { personal }) {
     res = { body: h("p", { class: "muted" }, "This part could not be shown.") };
   }
   const learned = personal && m.reason && m.reason.includes("often");
-  return h("section", { class: `module module-${m.id}`, style: { gridColumn: `span ${m.size || 12}` }, "data-module": m.id },
+  return h("section", { class: `module module-${m.id}`, style: { gridColumn: `span ${m.size || 12}` }, "data-module": m.id, "data-vt": m.id === "dream" ? "goal" : `m-${m.id}` },
     h("div", { class: "module-head" },
       h("h3", {}, h("button", { class: "compose-link", type: "button", "data-compose": composeAttr(m.id), title: "See how this fits together" }, m.title, iconEl("arrow", 14))),
       personal && m.reason ? h("span", { class: `reason ${learned ? "learned" : ""}`, title: m.reason }, learned ? iconEl("sparkle", 12) : null, m.reason) : h("span", { class: "reason" }),

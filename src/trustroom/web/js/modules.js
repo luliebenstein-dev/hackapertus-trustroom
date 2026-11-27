@@ -8,7 +8,7 @@
 //   trace: { label, path }  → "Show the bookings" link under the module
 //   widget: () => widget object for POST /dashboards/{id}/widgets (see starter/docs/custom-widgets.md)
 
-import { barChart, CLASS_COLORS, donut, hbars, lineChart, PALETTE, sparkline } from "./charts.js";
+import { barChart, CLASS_COLORS, donut, hbars, IN_OUT, lineChart, PALETTE, sparkline } from "./charts.js";
 import { dream } from "./dream.js";
 import { chf, day, daysUntil, h, icon, iconEl, month, pct, relDay } from "./util.js";
 
@@ -246,7 +246,7 @@ function spending(ctx) {
   const topCats = f.categories.last_12_months.rows.slice(0, 7).map((r) => r.category);
   const REST = "Everything else";
   const series = [...topCats, REST].map((cat, i) => ({
-    name: cat, color: i < topCats.length ? color(i) : "#C2C8C8",
+    name: cat, color: i < topCats.length ? color(i) : "#CFC8BC",
     values: months12.map((m) => (cat === REST ? Object.entries(m.by_cat).filter(([k]) => !topCats.includes(k)).reduce((s, [, v]) => s + v, 0) : m.by_cat[cat] || 0)),
   }));
   const y12 = Object.fromEntries(f.categories.last_12_months.rows.map((r) => [r.category, r.monthly_avg]));
@@ -283,7 +283,7 @@ function cashflow(ctx) {
       h("div", { class: "kpi-row" },
         kpi("In", chf(inc, { round: true }), `${range} months`), kpi("Out", chf(out, { round: true }), `Ø ${chf(out / range, { round: true })} a month`),
         kpi("Kept", chf(inc - out, { round: true }), inc > 0 ? `${pct((inc - out) / inc, 1)} of income` : "")),
-      barChart({ labels: ms.map((m) => month(m.month, { year: range > 12 })), series: [{ name: "In", color: "#2E6B66", values: ms.map((m) => m.income) }, { name: "Out", color: "#E0A458", values: ms.map((m) => m.spending) }],
+      barChart({ labels: ms.map((m) => month(m.month, { year: range > 12 })), series: [{ name: "In", color: IN_OUT.in, values: ms.map((m) => m.income) }, { name: "Out", color: IN_OUT.out, values: ms.map((m) => m.spending) }],
         height: 170, tipFmt: (v) => chf(v, { round: true }), onClick: (i) => { ctx.track("trace", { module: "cashflow" }); ctx.nav(ms[i].movements_path); } }));
   };
   draw();
@@ -291,7 +291,7 @@ function cashflow(ctx) {
     h("button", { class: n === range ? "on" : "", type: "button", onclick: (e) => { range = n; e.currentTarget.parentNode.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === e.currentTarget)); ctx.track("toggle", { module: "cashflow" }); draw(); } }, `${n}m`))) : null;
   return {
     body: h("div", {}, toggle, holder,
-      h("div", { class: "legend-inline" }, h("span", {}, h("i", { class: "sw", style: { background: "#2E6B66" } }), "In"), h("span", {}, h("i", { class: "sw", style: { background: "#E0A458" } }), "Out (without transfers to your own accounts)"))),
+      h("div", { class: "legend-inline" }, h("span", {}, h("i", { class: "sw", style: { background: IN_OUT.in } }), "In"), h("span", {}, h("i", { class: "sw", style: { background: IN_OUT.out } }), "Out (without transfers to your own accounts)"))),
     trace: { label: "Last month's payments", path: full.at(-1)?.movements_path },
     widget: () => { const ms = full.slice(-6); return { title: "Money in and out (6 months)", custom: { format: "declarative", spec: { type: "bar", currency: "CHF", x_label: "Month",
       data: ms.flatMap((m) => [{ label: month(m.month, { year: true }), series: "In", value: m.income }, { label: month(m.month, { year: true }), series: "Out", value: m.spending }]) }, source: { movements_query: full.at(-1)?.movements_path.split("?")[1] }, prompt: "Show my income and spending of the last 6 months", created_by: CREATED_BY } }; },
@@ -371,7 +371,7 @@ function performance(ctx) {
         kpi("Value", chf(p.value, { round: true })), kpi("Paid in", chf(p.invested, { round: true })),
         kpi("Gain", chf(p.gain, { round: true, sign: true }), p.invested ? pct(p.gain / p.invested, 1) : null)),
       lineChart({ labels: s.map((x) => month(x.date.slice(0, 7), { year: true })), height: 170, minZero: false, tipFmt: (v) => chf(v, { round: true }),
-        series: [{ name: "Value", color: "#E0A458", values: s.map((x) => x.value), area: true }, { name: "Paid in", color: "#5C7C9C", dashed: true, values: s.map((x) => x.invested) }] }),
+        series: [{ name: "Value", color: PALETTE[1], values: s.map((x) => x.value), area: true }, { name: "Paid in", color: PALETTE[2], dashed: true, values: s.map((x) => x.invested) }] }),
       ctx.facts.drawdown ? h("div", { class: "kpi-row" },
         kpi("Max drawdown", pct(ctx.facts.drawdown.max_pct, 1), ctx.facts.drawdown.peak_month ? `${month(ctx.facts.drawdown.peak_month, { year: true })} → ${month(ctx.facts.drawdown.trough_month, { year: true })}` : "since start"),
         kpi("From the peak now", pct(ctx.facts.drawdown.current_pct, 1), "adjusted for your deposits")) : null,
