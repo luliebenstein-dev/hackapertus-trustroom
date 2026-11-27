@@ -9,6 +9,7 @@ import { api, setToken } from "./api.js";
 import { installTooltip } from "./charts.js";
 import { renderChat, resetChat } from "./chat.js";
 import { dreamMini, THEMES } from "./dream.js";
+import { closeComposition, composeAttr, composeTarget, initComposer, openComposition } from "./composer.js";
 import { addWidget, connect, isEmbedded, logoutStandalone, navigate, standaloneLogin } from "./host.js";
 import { renderMemory } from "./memory.js";
 import { MODULES } from "./modules.js";
@@ -36,6 +37,20 @@ const SIMPLE_BUILT_IN = new Set(["status", "actions", "money_left", "upcoming", 
 document.body.classList.add(`frame-${params.get("mode") || "fullpage"}`);
 installTooltip();
 initTracker((result) => applyLayoutUpdate(result));
+initComposer({
+  makeCtx: (variant) => ({ ...moduleCtx(), mode: variant }),
+  nav: navigate,
+  track: (kind, extra) => { if (!standard) track(kind, extra); },
+  standard: () => standard,
+  llm: () => Boolean(room?.llm),
+});
+// Any element with data-compose opens the page the pieces make around it (see composer.js).
+root.addEventListener("click", (e) => {
+  const el = e.target.closest("[data-compose]");
+  if (!el || !root.contains(el) || !room) return;
+  e.preventDefault();
+  openComposition(composeTarget(el));
+});
 
 connect({
   onContext: (ctx) => {
@@ -44,6 +59,7 @@ connect({
     const changed = !context || ctx.access_token !== context.access_token;
     context = ctx;
     if (changed) {
+      closeComposition();
       room = null; narrative = null; chatEl = null; tab = "room"; section = "overview"; standard = false;
       resetChat();
       load();
@@ -208,7 +224,7 @@ function card(m, { personal }) {
   const learned = personal && m.reason && m.reason.includes("often");
   return h("section", { class: `module module-${m.id}`, style: { gridColumn: `span ${m.size || 12}` }, "data-module": m.id },
     h("div", { class: "module-head" },
-      h("h3", {}, m.title),
+      h("h3", {}, h("button", { class: "compose-link", type: "button", "data-compose": composeAttr(m.id), title: "See how this fits together" }, m.title, iconEl("arrow", 14))),
       personal && m.reason ? h("span", { class: `reason ${learned ? "learned" : ""}`, title: m.reason }, learned ? iconEl("sparkle", 12) : null, m.reason) : h("span", { class: "reason" }),
       h("div", { class: "module-tools" },
         res.widget ? h("button", { class: "icon-btn small", title: "Add to my e-banking dashboard", "aria-label": "Add to dashboard", html: icon("pin", 15), onclick: () => pin(m, res) }) : null,

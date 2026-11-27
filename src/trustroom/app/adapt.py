@@ -44,8 +44,9 @@ SIGNALS = {
     "trace": {"depth": 0.8},
     "toggle": {"depth": 0.5, "time_budget": 0.3},
     "add": {"depth": 0.7},
+    "compose": {"depth": 0.6},   # opened the page the puzzle pieces make around a click
 }
-MODULE_WEIGHTS = {"expand": 1.0, "trace": 1.5, "pin": 2.0, "toggle": 0.5, "add": 1.5}
+MODULE_WEIGHTS = {"expand": 1.0, "trace": 1.5, "pin": 2.0, "toggle": 0.5, "add": 1.5, "compose": 1.0}
 
 
 def _age_days(iso: str | None) -> float:

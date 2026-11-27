@@ -64,6 +64,21 @@ Learning from usage is opt-in and can be switched off any time; without consent 
 (`DELETE /api/profile`: profile, memories, learning and log; the bank data is untouched). The profile stores no
 names or IBANs, only the customer ID the bank's API returns.
 
+## Puzzle: pages composed on the fly
+
+Every module is a **puzzle piece**. Click a piece's title (or an open point) and the TrustRoom puts the pieces that
+belong to it together into one page, in one design: e.g. "Japan trip" → the goal, where the money goes, what's left
+until payday, money in and out, in the "story" design and the goal's colour. Every piece in that page can be
+clicked again to explore from there; "Back" and Esc work as expected.
+
+- **Rules first** (`app/compose.py`): the clicked piece, then its curated links (`app/pieces.py`), pieces on the same
+  topic, the bigger picture and help last. An open point is explained by the piece of its topic (dentist bill →
+  money until payday, upcoming payments, spending, free help). Tight budgets always get free help and the calm design.
+- **Apertus, when configured**, re-arranges the same allowed pieces, picks the design and writes the connecting
+  sentences. Only known pieces, the clicked piece stays first, help can't be dropped, and every number must be in the
+  customer's data; anything else falls back to the rules.
+- **Adding pieces and designs** takes one file each: see [`web/js/pieces/README.md`](web/js/pieces/README.md).
+
 ## Chat
 
 The chat tab (`app/chat.py`, `web/js/chat.js`) answers questions about the customer's own money.
@@ -157,8 +172,10 @@ docker compose up -d --build
 | `app/chat.py` | Chat: intent detection, exact answers from the facts, Apertus with number guard |
 | `app/memory.py` | Memories: derived from data and profile, the customer's edits, own and imported memories, import parsing |
 | `app/llm.py` | Apertus: headline and free-text interpretation, number guard, fallbacks |
-| `app/main.py` | FastAPI: `/api/room`, `/api/onboarding`, `/api/profile`, `/api/events`, `/api/suggestions/{id}`, `/api/narrative`, `/api/chat` |
-| `web/` | The UI, plain ES modules without a build step: `simple.js` (traffic-light view), `modules.js` (modules × variants), `dream.js` (goal module), `chat.js`, `charts.js` (SVG charts), `onboarding.js`, `tracker.js`, `host.js` (e-banking protocol) |
+| `app/pieces.py` | The puzzle pieces: what each is about, its role, its links to other pieces (for the composer and Apertus) |
+| `app/compose.py` | Composes a page around what was clicked: rules, then Apertus (checked), see "Puzzle" above |
+| `app/main.py` | FastAPI: `/api/room`, `/api/onboarding`, `/api/profile`, `/api/events`, `/api/suggestions/{id}`, `/api/narrative`, `/api/chat`, `/api/compose` |
+| `web/` | The UI, plain ES modules without a build step: `simple.js` (traffic-light view), `modules.js` (modules × variants), `dream.js` (goal module), `chat.js`, `puzzle.js` (piece and design registry), `composer.js` (the composed page), `pieces/` and `designs/` (new pieces and designs, one file each), `charts.js` (SVG charts), `onboarding.js`, `tracker.js`, `host.js` (e-banking protocol) |
 
 The customer is identified by the banking token from the e-banking context: the backend asks the bank API whose
 token it is, so a browser can never read or change another customer's profile.
