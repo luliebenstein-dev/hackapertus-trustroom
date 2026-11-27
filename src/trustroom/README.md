@@ -75,8 +75,8 @@ clicked again to explore from there; "Back" and Esc work as expected.
   topic, the bigger picture and help last. An open point is explained by the piece of its topic (dentist bill →
   money until payday, upcoming payments, spending, free help). Tight budgets always get free help and the calm design.
 - **Apertus, when configured**, re-arranges the same allowed pieces, picks the design and writes the connecting
-  sentences. Only known pieces, the clicked piece stays first, help can't be dropped, and every number must be in the
-  customer's data; anything else falls back to the rules.
+  sentences. Only known pieces, the clicked piece stays first, help can't be dropped, and its sentences carry figures
+  only through placeholders of the right piece (see "Number slots" below); anything else falls back to the rules.
 - **Adding pieces and designs** takes one file each: see [`web/js/pieces/README.md`](web/js/pieces/README.md).
 
 ## Chat
@@ -130,6 +130,11 @@ Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`,
   `/payments`, `/loans/…`) open exactly the bookings behind a number in the e-banking.
 - **Apertus only writes words:** the headline in the customer's tone, chat replies and the interpretation of the
   free-text note, always behind the number guard. Without `LLM_*` configured, everything works with deterministic text.
+- **Number slots (headline and puzzle sentences, `app/slots.py`):** Apertus writes no figures at all, only named
+  placeholders such as `{left_until_payday}`, and the code fills in the computed value. Each place gets only its own
+  placeholders (the sentence above the spending piece can't use the goal's figures). A text with any figure of its
+  own (digit, %, "two", "half", …) or an unknown placeholder is rejected and the deterministic text is shown. So a
+  figure can neither be invented nor land in the wrong place. The chat still uses the number guard (next step).
 - **Ethics built in:** tight budgets see free counselling (Budgetberatung Schweiz, Schuldenberatung Schweiz), never
   offers of credit; portfolio and goal modules say they're not advice.
 - Any module can be **pinned to the e-banking dashboard** as a declarative widget (`POST /dashboards/{id}/widgets`).
@@ -172,6 +177,7 @@ docker compose up -d --build
 | `app/chat.py` | Chat: intent detection, exact answers from the facts, Apertus with number guard |
 | `app/memory.py` | Memories: derived from data and profile, the customer's edits, own and imported memories, import parsing |
 | `app/llm.py` | Apertus: headline and free-text interpretation, number guard, fallbacks |
+| `app/slots.py` | Number slots: the figures each piece and the headline may mention, as placeholders, and the check |
 | `app/pieces.py` | The puzzle pieces: what each is about, its role, its links to other pieces (for the composer and Apertus) |
 | `app/compose.py` | Composes a page around what was clicked: rules, then Apertus (checked), see "Puzzle" above |
 | `app/main.py` | FastAPI: `/api/room`, `/api/onboarding`, `/api/profile`, `/api/events`, `/api/suggestions/{id}`, `/api/narrative`, `/api/chat`, `/api/compose` |

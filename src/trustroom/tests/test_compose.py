@@ -170,19 +170,26 @@ class ModelAnswer(unittest.TestCase):
         self.f["flags"] = {**self.f["flags"], "tight_budget": False}
         self.p = profile()
         self.base = compose.compose("dream", self.f, self.p, designs=DESIGNS)
-        self.source = "Japan trip saved 300 of 3000"
 
     def merge(self, data):
-        return compose.apply_model_answer(self.base, data, self.f, DESIGNS, self.source)
+        return compose.apply_model_answer(self.base, data, self.f, DESIGNS)
 
-    def test_good_answer_is_used(self):
+    def test_good_answer_is_used_and_placeholders_filled(self):
         c = self.merge({"pieces": ["dream", "cashflow", "spending"], "design": "default",
-                        "intro": "Your Japan trip: 300 of 3000 saved.", "leads": {"cashflow": "This is what you keep each month."}})
+                        "intro": "Your {goal_name}: {goal_saved} of {goal_target} saved.",
+                        "leads": {"cashflow": "On average {avg_left_over_per_month} is left over each month."}})
         self.assertEqual([p["id"] for p in c["pieces"]], ["dream", "cashflow", "spending"])
         self.assertEqual(c["design"], "default")
-        self.assertEqual(c["intro"], "Your Japan trip: 300 of 3000 saved.")
-        self.assertEqual(c["pieces"][1]["lead"], "This is what you keep each month.")
+        self.assertEqual(c["intro"], "Your Japan trip: CHF 300 of CHF 3'000 saved.")
+        self.assertRegex(c["pieces"][1]["lead"], r"^On average CHF -?[\d']+(\.\d\d)? is left over each month\.$")
         self.assertEqual(c["source"], "apertus")
+
+    def test_figure_in_the_wrong_place_is_rejected(self):
+        """The goal's figures may not appear above the spending piece, even though they are correct figures."""
+        c = self.merge({"pieces": ["dream", "spending"], "leads": {"spending": "You saved {goal_saved} so far."},
+                        "intro": "Next payday: {payday}."})  # a money_left slot, not the goal's
+        self.assertEqual(c["pieces"][1]["lead"], PIECES["spending"].lead)
+        self.assertEqual(c["intro"], self.base["intro"])
 
     def test_anchor_stays_first_and_unknown_pieces_are_dropped(self):
         c = self.merge({"pieces": ["spending", "hack", "status", "dream", "spending", "cashflow", "goals", "kpis", "networth"]})
@@ -193,11 +200,16 @@ class ModelAnswer(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         self.assertLessEqual(len(ids), compose.MAX_PIECES)
 
-    def test_made_up_numbers_are_rejected(self):
-        c = self.merge({"intro": "You will have 9999 francs by spring.", "leads": {"spending": "Cut 777 here."},
-                        "pieces": ["dream", "spending"]})
-        self.assertEqual(c["intro"], self.base["intro"])
-        self.assertEqual(c["pieces"][1]["lead"], PIECES["spending"].lead)
+    def test_figures_outside_placeholders_are_rejected(self):
+        """Even a correct figure written out by the model is rejected: only placeholders may carry figures."""
+        for intro, lead in [("You have CHF 300 of {goal_target}.", "Cut 777 here."),
+                            ("You are ten percent there.", "Cut it by half."),
+                            ("{goal_saved} is 10% of it.", "About {top_category_amount} a month, two times."),
+                            ("Saved: {Goal_Saved}.", "Spend {unknown_slot} less."),
+                            ("Saved {goal_saved", "Stray } brace.")]:
+            c = self.merge({"intro": intro, "leads": {"spending": lead}, "pieces": ["dream", "spending"]})
+            self.assertEqual(c["intro"], self.base["intro"], intro)
+            self.assertEqual(c["pieces"][1]["lead"], PIECES["spending"].lead, lead)
 
     def test_unknown_design_and_garbage(self):
         self.assertEqual(self.merge({"design": "<script>"})["design"], self.base["design"])
@@ -211,7 +223,7 @@ class ModelAnswer(unittest.TestCase):
         base = compose.compose("money_left", f, self.p, designs=DESIGNS)
         self.assertIn("support", [p["id"] for p in base["pieces"]])
         c = compose.apply_model_answer(base, {"pieces": ["money_left", "upcoming", "spending", "cashflow"], "design": "story"},
-                                       f, DESIGNS, "")
+                                       f, DESIGNS)
         self.assertIn("support", [p["id"] for p in c["pieces"]])
         self.assertLessEqual(len(c["pieces"]), compose.MAX_PIECES)
         self.assertEqual(c["design"], "calm")

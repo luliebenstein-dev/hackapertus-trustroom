@@ -1,7 +1,8 @@
 """Apertus for the two jobs where language matters; numbers always come from insights.py.
 
-1. `narrate`: a one- or two-sentence headline in the customer's chosen tone. Guardrail: every number in
-   the model's text must appear in the facts we gave it, otherwise we fall back to the template text.
+1. `narrate`: a one- or two-sentence headline in the customer's chosen tone. Guardrail: the model writes no
+   figures, only named placeholders that the code fills in (see slots.py); any other figure, or a placeholder
+   that isn't offered, and we fall back to the template text.
 2. `interpret`: turns the free-text onboarding answer ("numbers stress me out") into profile hints.
 
 Both work without a model (LLM_* unset or the call fails): deterministic templates and keywords.
@@ -15,6 +16,7 @@ import re
 
 from openai import AsyncOpenAI
 
+from . import slots as number_slots
 from .insights import _fmt_chf, _fmt_day
 from .profile import TOPICS
 
@@ -57,19 +59,6 @@ def template_headline(facts: dict, tone: str) -> str:
     return text.strip() or "No open issues."
 
 
-def _facts_for_model(facts: dict) -> dict:
-    ml = facts["money_left"]
-    return {
-        "customer_first_name": facts["customer"]["first_name"],
-        "status": facts["status"],
-        "open_points": [{"severity": a["severity"], "title": a["title"], "explanation": a["simple"]}
-                        for a in facts["alerts"] if a["severity"] != "good"][:4],
-        "good_news": [a["title"] for a in facts["alerts"] if a["severity"] == "good"][:3],
-        "money_left_until_payday": None if not facts["payday"] else {
-            "after_bills_chf": round(ml["after_bills"]), "payday": _fmt_day(ml["until"]), "days": ml["days"]},
-    }
-
-
 _NUMBER = re.compile(r"\d[\d'’,.]*\d|\d")
 
 
@@ -97,26 +86,28 @@ async def narrate(facts: dict, tone: str) -> dict:
     fallback = {"text": template_headline(facts, tone), "source": "template"}
     if not ENABLED:
         return fallback
-    given = _facts_for_model(facts)
-    given_text = json.dumps(given, ensure_ascii=False)
+    slots = number_slots.for_headline(facts)
+    given = {"status": facts["status"], "placeholders": number_slots.for_prompt(slots)}
     messages = [
         {"role": "system", "content": (
             "You write the one headline at the top of a customer's personal banking space. "
             "Write at most two short sentences in English, addressed to the customer as 'you'. "
             f"Style: {TONE_GUIDE.get(tone, TONE_GUIDE['factual'])} "
-            "Use ONLY the facts provided. Do not add numbers, dates or advice that are not in the facts. "
+            f"{number_slots.RULES} "
+            "Use only what the placeholders say; add no advice and no facts of your own. "
             "Do not recommend credit products or investments. Mention the most important open point first.")},
-        {"role": "user", "content": f"Facts (JSON): {given_text}"},
+        {"role": "user", "content": f"Situation and placeholders (JSON): {json.dumps(given, ensure_ascii=False)}"},
     ]
     try:
         response = await _client.chat.completions.create(model=LLM_NAME, messages=messages, temperature=0.3,
-                                                         max_tokens=120)
-        text = (response.choices[0].message.content or "").strip().strip('"')
+                                                         max_tokens=160)
+        raw = re.sub(r"<think>.*?</think>", "", response.choices[0].message.content or "", flags=re.S)
     except Exception as error:  # noqa: BLE001 - any model failure falls back to the template
         print(f"narrate failed: {error}", flush=True)
         return fallback
-    if not text or not numbers_are_grounded(text, given_text + " " + fallback["text"]):
-        print(f"narrate rejected (ungrounded numbers): {text!r}", flush=True)
+    text = number_slots.fill(raw, slots, 320)
+    if not text:
+        print(f"narrate rejected (figure outside a placeholder or unknown placeholder): {raw!r}", flush=True)
         return fallback | {"rejected": True}
     return {"text": text, "source": "apertus", "model": LLM_NAME}
 

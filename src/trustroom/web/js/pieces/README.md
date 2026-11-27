@@ -15,8 +15,9 @@ click "Japan trip"            →  POST /api/compose {piece: "dream"}
 When Apertus is configured (`LLM_*` in `trustroom/.env`), the rule-based page appears first and Apertus'
 arrangement replaces it a moment later: Apertus picks and orders the pieces from the same allowed list, picks
 the design and writes the connecting sentences. The server checks everything it returns (known pieces only, the
-clicked piece stays first, help stays when money is tight, no number that isn't in the customer's data) and
-falls back to the rules for anything that fails.
+clicked piece stays first, help stays when money is tight) and falls back to the rules for anything that fails.
+Apertus never writes a figure itself: it writes placeholders such as `{goal_saved}` and the server fills in the value,
+and each sentence may only use the placeholders of its own piece (`app/slots.py`).
 
 ## Add a design
 
@@ -82,6 +83,11 @@ A piece has two halves with the same id (a-z, 0-9, `_`, `-`):
 
    `role` is one of `cause`, `detail`, `plan`, `action`, `help`, `overview`. `links` are the pieces it leads to,
    most fitting first. To make other pieces lead to yours, add its id to their `links`.
+
+3. **Optional, the figures Apertus may mention about it**: a function in `PIECE_SLOTS` in `app/slots.py`, returning
+   named, formatted values from the facts, e.g.
+   `{"trip_saved": Slot(_chf(d["saved"]), "Saved so far for the trip")}`. Without an entry, the sentence above your
+   piece may not contain any figure (safe default).
 
 The composer only uses pieces that exist on both sides. To show a new piece on the dashboard too (not only in
 composed pages), it also needs an entry in `MODULES` in `app/layout.py`.

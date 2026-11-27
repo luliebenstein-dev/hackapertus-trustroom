@@ -8,8 +8,9 @@
         ▼
     refine()   Apertus, when configured: picks and orders the pieces from the same allowed list, chooses the
                design and writes the connecting sentences. Everything it returns is checked: only known pieces,
-               the clicked piece stays first, help stays in when money is tight, and every number in its
-               sentences must be in the customer's data. Whatever fails a check falls back to the rules.
+               the clicked piece stays first, help stays in when money is tight, and its sentences contain no
+               figure of their own, only placeholders (slots.py): the intro those of the clicked piece, each lead
+               only those of its own piece. Whatever fails a check falls back to the rules.
 
 The composer never computes or shows numbers itself; the pieces render them from the facts.
 """
@@ -20,7 +21,7 @@ import json
 import re
 
 from . import llm
-from .chat import _context
+from . import slots as number_slots
 from .pieces import PIECES, available
 from .profile import STANDARD, mode_of, tone_of
 
@@ -157,17 +158,14 @@ def _parse_json(content: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def _sentence(value, source: str, limit: int) -> str | None:
-    """A model sentence we can show: text, short, one line, and every number grounded in the data."""
-    if not isinstance(value, str):
-        return None
-    text = " ".join(value.split()).strip().strip('"')
-    if not text or len(text) > limit:
-        return None
-    return text if llm.numbers_are_grounded(text, source, allow_small=12) else None
+def _intro_slots(base: dict, facts: dict) -> number_slots.Slots:
+    """The figures the intro may use: those of the clicked piece, and of the open point if one was clicked."""
+    out = number_slots.for_piece(base["anchor"], facts)
+    alert = next((a for a in facts["alerts"] if a["id"] == base.get("alert")), None)
+    return out | number_slots.for_alert(alert) if alert else out
 
 
-def apply_model_answer(base: dict, data: dict | None, facts: dict, designs: list | None, source_text: str) -> dict:
+def apply_model_answer(base: dict, data: dict | None, facts: dict, designs: list | None) -> dict:
     """Merge what Apertus proposed into the rule-based composition, keeping only what passes every check."""
     if not data:
         return base
@@ -186,7 +184,9 @@ def apply_model_answer(base: dict, data: dict | None, facts: dict, designs: list
     variants = _variants(seq, base["mode"])
     pieces = []
     for i, p in enumerate(seq):
-        lead = None if i == 0 else (_sentence(leads_in.get(p), source_text, 180) or PIECES[p].lead)
+        # A lead may only use the figures of its own piece: a number can't land above the wrong piece.
+        lead = None if i == 0 else (number_slots.fill(leads_in.get(p), number_slots.for_piece(p, facts), 220)
+                                    or PIECES[p].lead)
         pieces.append({"id": p, "title": _title(p, facts), "variant": variants[p], "lead": lead})
 
     design_ids = {d["id"] for d in clean_designs(designs)}
@@ -196,7 +196,7 @@ def apply_model_answer(base: dict, data: dict | None, facts: dict, designs: list
 
     return base | {
         "pieces": pieces, "design": design,
-        "intro": _sentence(data.get("intro"), source_text, 300) or base["intro"],
+        "intro": number_slots.fill(data.get("intro"), _intro_slots(base, facts), 360) or base["intro"],
         "theme": facts["dream"]["kind"] if "dream" in seq and facts.get("dream") else None,
         "source": "apertus", "model": llm.LLM_NAME,
     }
@@ -208,12 +208,14 @@ async def refine(base: dict, facts: dict, profile: dict, designs: list | None) -
         return base
     pool = base["_pool"]
     anchor = base["anchor"]
-    catalogue = [{"id": p, "title": _title(p, facts), "about": PIECES[p].about} for p in [anchor] + pool]
+    catalogue = [{"id": p, "title": _title(p, facts), "about": PIECES[p].about,
+                  "placeholders_for_its_lead": number_slots.for_prompt(number_slots.for_piece(p, facts))}
+                 for p in pool]
     design_list = [{k: d[k] for k in ("id", "label", "mood")} for d in clean_designs(designs)]
-    context = json.dumps(_context(facts), ensure_ascii=False)
     tone = llm.TONE_GUIDE[tone_of(profile)]
-    focus = f"The customer clicked “{base['title']}” (piece “{anchor}”)." + (
-        f" It is about this open point: {base['intro']}" if base.get("alert") else "")
+    clicked = {"id": anchor, "title": base["title"], "about": PIECES[anchor].about,
+               "placeholders_for_the_intro": number_slots.for_prompt(_intro_slots(base, facts))}
+    situation = {"status": facts["status"], "money_is_tight": bool(facts["flags"]["tight_budget"])}
     schema = ('{"pieces": ["<ids, the clicked piece first, 2 to ' + str(MAX_PIECES) + ' in total>"], '
               '"design": "<one design id>", "intro": "<at most 2 short sentences>", '
               '"leads": {"<piece id>": "<one short sentence: why this piece follows>"}}')
@@ -223,12 +225,15 @@ async def refine(base: dict, facts: dict, profile: dict, designs: list | None) -
             "they clicked. Pick the blocks that explain it best, in the order that tells the clearest story "
             "(why it is so, details, what they can plan, what to do). Choose the one design that fits the page. "
             f"Write in English, addressed to the customer as 'you'. Style: {tone} "
-            "Use ONLY the facts given. Do not add numbers, dates or advice that are not in the facts. "
+            f"{number_slots.RULES} The intro may use the clicked block's placeholders; the lead of a block only "
+            "that block's own placeholders. Add no advice and no facts of your own. "
             "Never suggest loans, credit or investments. "
             f"Answer with JSON only, exactly this shape: {schema}")},
         {"role": "user", "content": (
-            f"{focus}\nBlocks (JSON): {json.dumps(catalogue, ensure_ascii=False)}\n"
-            f"Designs (JSON): {json.dumps(design_list, ensure_ascii=False)}\nFacts (JSON): {context}")},
+            f"Clicked block (JSON): {json.dumps(clicked, ensure_ascii=False)}\n"
+            f"Other blocks (JSON): {json.dumps(catalogue, ensure_ascii=False)}\n"
+            f"Designs (JSON): {json.dumps(design_list, ensure_ascii=False)}\n"
+            f"Situation (JSON): {json.dumps(situation)}")},
     ]
     try:
         response = await llm._client.chat.completions.create(model=llm.LLM_NAME, messages=messages, temperature=0.2,
@@ -240,8 +245,7 @@ async def refine(base: dict, facts: dict, profile: dict, designs: list | None) -
     if data is None:
         print("compose: no JSON in the model answer", flush=True)
         return base
-    texts = " ".join([base["title"], base["intro"]] + [p["lead"] or "" for p in base["pieces"]])
-    return apply_model_answer(base, data, facts, designs, context + " " + texts)
+    return apply_model_answer(base, data, facts, designs)
 
 
 def public(composition: dict) -> dict:
