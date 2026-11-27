@@ -147,6 +147,13 @@ Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`,
   into up to two correction rounds that name the problem and, for named months, the right placeholders. What still
   fails is left out sentence by sentence; if the key itself fails, the chat says it can't answer reliably. The fixed
   spending answer (last month) is only used when the question is about last month.
+- **General knowledge from the web (`app/websearch.py`):** for general questions (pillar 3a limit, how leasing or premium
+  reductions work, SNB rate) Apertus writes a short search query; the code removes every amount, number (except years),
+  IBAN, e-mail and every name from the customer's data (their name, children, personal account names, payees, employer,
+  payers) before the bank's own search service (SearXNG, self-hosted, in `docker-compose.yml`, no public port) asks the
+  search engines. The customer sees the exact query and the sources under the answer and can switch web search off in
+  the settings. Figures from the web are shown only if a found source contains them exactly; the source number is
+  added where Apertus left it out. Web facts are never applied to the customer's own accounts.
 - **Live check** (Apertus v1.5 70B and 70B-thinking, 14 math questions × 4 customers, 4 runs): correct answers from
   21% before to 96–100% (70B-thinking) and 93–95% (70B); 0 wrong figures in 224 answers, every one of 499 figures
   traceable to the bank's data or the question; the rest are honest "I can't answer that reliably yet".
@@ -164,6 +171,8 @@ Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`,
 | Lukas | good | Japan trip goal covered · Privatkonto may run ~CHF 278 short, savings cover it (with a prefilled transfer link) |
 
 ## Run
+
+- Once, for the self-hosted web search: `echo "SEARXNG_SECRET=$(openssl rand -hex 24)" > src/.env` (git-ignored).
 
 - Demo profiles for Daniela, Lukas and Jana (Tesla Model Y): `python3 src/trustroom/scripts/demo_personas.py` (starts the three over).
 

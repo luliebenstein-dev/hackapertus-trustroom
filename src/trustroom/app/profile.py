@@ -198,7 +198,7 @@ def new_profile(customer_id: str) -> dict:
         "dimensions": {d: score(0.5, 0.2, "default") for d in DIMENSIONS},
         "consent": {"behavioural_profiling": {"granted": False, "at": None, "text_version": CONSENT_TEXT_VERSION}},
         "checkin": {"rhythm": "weekly", "channels": ["in_app"]},
-        "ui": {"view_locked": False, "large_text": False},
+        "ui": {"view_locked": False, "large_text": False, "web_search": True},
         "allocation_target": None,
         "detail": 0.5, "tone": "factual", "tone_set_by_user": False, "focus": [], "hidden": [], "added": [], "goal": None,
         "memories": [], "memory_edits": {},

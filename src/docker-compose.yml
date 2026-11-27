@@ -18,6 +18,8 @@ services:
       # Demo: adaptation with short time spans (minutes instead of weeks), so it can be shown live.
       # Remove (or set to false) for the real time spans of the spec: small steps, max 0.15 per 30 days.
       ADAPT_FAST: "true"
+      # General knowledge from the web (app/websearch.py). Leave empty to switch web search off.
+      SEARCH_URL: "http://searxng:8080"
     # Optional: LLM_BASE_URL, LLM_API_KEY, LLM_NAME for Apertus (see trustroom/.env.example).
     # Without them, headlines and onboarding notes use deterministic fallbacks.
     env_file:
@@ -25,6 +27,17 @@ services:
         required: false
     volumes:
       - trustroom-data:/data
+
+  # Self-hosted web search (SearXNG) for general knowledge; no port is published, only the TrustRoom reaches it.
+  searxng:
+    image: searxng/searxng:latest
+    environment:
+      SEARXNG_BASE_URL: "http://searxng:8080/"
+      # Set SEARXNG_SECRET in src/.env (git-ignored), e.g.: echo "SEARXNG_SECRET=$(openssl rand -hex 24)" > src/.env
+      SEARXNG_SECRET: "${SEARXNG_SECRET:?set SEARXNG_SECRET in src/.env, see the comment above}"
+    volumes:
+      - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
+    restart: unless-stopped
 
 volumes:
   trustroom-data:

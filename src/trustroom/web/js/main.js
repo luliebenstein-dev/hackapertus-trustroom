@@ -492,6 +492,8 @@ function renderSettings() {
     section_("Your controls",
       toggle("Lock my view", p.ui?.view_locked, (v) => refreshLayout(api.patch({ view_locked: v }), v ? "View locked" : "View unlocked"), "Nothing changes by itself."),
       toggle("Large text", p.ui?.large_text, (v) => refreshLayout(api.patch({ large_text: v }))),
+      toggle("Look up general questions on the web", p.ui?.web_search !== false, (v) => refreshLayout(api.patch({ web_search: v }), v ? "Web search on" : "Web search off"),
+        "Only the general question is searched, never your name, amounts or accounts. You see each search under the answer."),
       h("div", { class: "setting-row" }, h("span", { class: "small" }, "Get in touch"),
         h("div", { class: "seg small-seg" }, [["on_demand", "Only when needed"], ["weekly", "Weekly"], ["daily", "On changes"]].map(([id, label]) =>
           h("button", { class: p.checkin?.rhythm === id ? "on" : "", onclick: () => refreshLayout(api.patch({ rhythm: id }), "Saved") }, label)))),
