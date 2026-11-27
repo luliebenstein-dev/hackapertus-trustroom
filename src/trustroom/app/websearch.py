@@ -18,9 +18,12 @@ Without SEARCH_URL (or without Apertus) there is no web search and everything wo
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import tempfile
 import time
+from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
@@ -30,8 +33,36 @@ from . import llm
 SEARCH_URL = os.getenv("SEARCH_URL", "").rstrip("/")
 ENABLED = bool(SEARCH_URL)
 MAX_RESULTS = 5
-CACHE_SECONDS = 3600
+CACHE_SECONDS = 24 * 3600
+# Results are kept on disk too: a question asked once is answered from the cache for a day, even if the search
+# engines block in the meantime (live: Google and DuckDuckGo blocked after many test queries).
+CACHE_FILE = Path(os.getenv("DATA_DIR", Path(__file__).resolve().parent.parent / "data")) / "websearch-cache.json"
 _cache: dict[tuple[str, str], tuple[float, list[dict]]] = {}
+
+
+def _load_cache() -> None:
+    try:
+        raw = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
+        now = time.time()
+        _cache.update({(e["q"], e["lang"]): (e["at"], e["results"]) for e in raw if now - e["at"] < CACHE_SECONDS})
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+
+
+def _save_cache() -> None:
+    try:
+        CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        now = time.time()
+        data = [{"q": q, "lang": lang, "at": at, "results": res} for (q, lang), (at, res) in _cache.items() if now - at < CACHE_SECONDS]
+        fd, tmp = tempfile.mkstemp(dir=CACHE_FILE.parent, suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, CACHE_FILE)
+    except OSError as error:
+        print(f"web search cache not saved: {error}", flush=True)
+
+
+_load_cache()
 
 # Official and non-commercial Swiss sources come first.
 TRUSTED = ("admin.ch", "ch.ch", "snb.ch", "ahv-iv.ch", "budgetberatung.ch", "schulden.ch", "konsum.ch", "zh.ch", "be.ch",
@@ -44,7 +75,16 @@ GENERAL = re.compile(
     r"wie viel sollte|erklär\w*|unterschied|bedeutet|lohnt sich|in der schweiz|schweiz\w*|maximum|maximal\w*|"
     r"höchst\w*|limit|rule|regel\w*|law|gesetz\w*|snb|saron|leitzins|policy rate|pillar|säule|ahv|bvg|pension\w*|"
     r"tax\w*|steuer\w*|leasing|lease|etf|inflation|prämienverbilligung|premium reduction|franchise|krankenkass\w*|"
-    r"health insurance|emergency fund|notgroschen|interest rate|zins\w*)\b", re.I)
+    r"health insurance|emergency fund|notgroschen|interest rate|zins\w*|"
+    # prices, comparisons, current values: live, "Was kostet ein Tesla Model Y?" was never searched
+    r"cost|costs|price\w*|was kostet|kostet|kosten|preis\w*|teuer|günstig|cheap\w*|"
+    r"expensive|best(?!\s+(?:savings\s+)?month)|beste[mnrs]?\b(?!\s+monat)|compare|comparison|vergleich\w*|current|currently|aktuell\w*|today's|heutige\w*|"
+    r"latest|news|neueste\w*|rate|rates|kurs\w*|typical|typisch\w*|üblich\w*|normal|in bern|in zürich|kanton\w*|canton\w*)\b",
+    re.I)
+
+# The customer asks for a web search in so many words: then a search is always tried.
+EXPLICIT = re.compile(r"\b(search|google\w*|internet|web|look (?:it )?up|lookup|nachschau\w*|nachsehen|recherch\w*|"
+                      r"im netz|such(?:e|en|st|t)|durchsuch\w*|find out|herausfinden)\b", re.I)  # not "such as", not "online shops"
 
 ROUTER_PROMPT = """You decide whether a customer's question to their bank's assistant needs general, public knowledge
 that is not in their own bank data: Swiss laws and limits, official rates, how a product or rule works.
@@ -52,6 +92,8 @@ that is not in their own bank data: Swiss laws and limits, official rates, how a
 If it does, reply with ONE web search query of at most 8 words that would find the answer on Swiss sources, written
 in the same language as the question (an English question gets an English query, a German one a German query). The query must contain NO personal data: no amounts, no names of people, no names of their
 accounts, employer or payees, nothing about their situation, only the general topic.
+Prices of products, current rates and comparisons are general knowledge too ("Tesla Model Y Preis Schweiz").
+If the customer only asks whether you can search the web at all, reply NONE.
 If the answer is only in their own data (their balance, their spending, their payments), reply NONE.
 
 Reply with the query or NONE, nothing else."""
@@ -124,14 +166,21 @@ def sanitize(query: str | None, facts: dict) -> str | None:
     return q if len(words) >= 2 else None
 
 
+def worth_asking(question: str) -> bool:
+    """Whether to ask Apertus at all if a search would help (a general question, or an explicit wish to search)."""
+    return bool(GENERAL.search(question) or EXPLICIT.search(question))
+
+
 async def plan_query(question: str, facts: dict) -> str | None:
     """Apertus decides whether to search and writes the query; the code then cleans it (sanitize)."""
-    if not (ENABLED and llm.ENABLED) or not GENERAL.search(question):
+    if not (ENABLED and llm.ENABLED):
         return None
+    hint = ("\n\nThe customer explicitly asked for a web search: reply with a query for the general part of the "
+            "question; reply NONE only if it is entirely about their own data.") if EXPLICIT.search(question) else ""
     try:
         response = await llm._client.chat.completions.create(
             model=llm.LLM_NAME, temperature=0, max_tokens=300,
-            messages=[{"role": "system", "content": ROUTER_PROMPT}, {"role": "user", "content": question[:600]}])
+            messages=[{"role": "system", "content": ROUTER_PROMPT + hint}, {"role": "user", "content": question[:600]}])
         raw = response.choices[0].message.content or ""
     except Exception as error:  # noqa: BLE001 - no search is always a safe answer
         print(f"search planning failed: {error}", flush=True)
@@ -179,26 +228,71 @@ async def search(query: str, language: str = "en") -> list[dict]:
             break
     for i, p in enumerate(picked, start=1):
         p["n"] = i
-    _cache[key] = (time.time(), picked)
+    if picked:  # an empty result (e.g. all engines blocked) is not kept: the next try may find something
+        _cache[key] = (time.time(), picked)
+        _save_cache()
     return picked
+
+
+_DATE_PREFIX = re.compile(r"^(?:[A-Z][a-z]{2,8}\.? \d{1,2}, \d{4}|\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2}\. [A-Za-zä]+ \d{4})\s*(?:\.\.\.|…|—|-)?\s*")
+
+
+def quote_options(results: list[dict]) -> dict[str, dict]:
+    """Each search result split into sentences with ids ("1.1", "1.2", …): Apertus picks ids, the customer sees the
+    sentences word for word. A figure from the web never passes through the model's own wording."""
+    out: dict[str, dict] = {}
+    for r in results:
+        text = _DATE_PREFIX.sub("", r["snippet"]).strip(" .…")
+        parts = [p.strip(" …") for p in re.split(r"(?<=[.!?])\s+(?=[A-ZÄÖÜ0-9«\"„])|\s*(?:\.\.\.|…)\s*", text)]
+        k = 0
+        for part in parts:
+            if len(part) < 25:
+                continue
+            k += 1
+            out[f"{r['n']}.{k}"] = {"id": f"{r['n']}.{k}", "n": r["n"], "text": part.rstrip(" ,;:"), "domain": r["domain"],
+                                    "title": r["title"], "url": r["url"]}
+            if k == 4:
+                break
+    return out
 
 
 def prompt_block(query: str, results: list[dict]) -> str:
     lines = [f'Search: "{query}" (general knowledge from public websites, NOT the customer\'s data)']
+    options = quote_options(results)
     for r in results:
-        lines.append(f"[{r['n']}] {r['title']} ({r['domain']})\n    {r['snippet']}")
+        lines.append(f"[{r['n']}] {r['title']} ({r['domain']})")
+        lines += [f"    [{o['id']}] {o['text']}" for o in options.values() if o["n"] == r["n"]]
     return "\n".join(lines)
 
 
 WEB_RULES = """
 <web_rules>
-- <web> holds general facts from public websites. Use it for laws, limits, rates and how things work in Switzerland,
-  never as the customer's own data, and never in a calculation with their figures.
-- Every sentence that uses <web> ends with the number of its source in brackets, e.g. "… is CHF 7'258 [1]."
-- A figure from <web> may be written exactly as it appears in that source, in a sentence that cites it. No other
-  figure from the web, no rounding, no figure you remember yourself.
-- Prefer official sources (admin.ch, cantons, SNB). If <web> doesn't answer the question, say so honestly.
+- The bank has searched the web for you for this question; the results are in <web>, split into numbered sentences.
+  Never say that you can't search the web or have no internet access: you have the results.
+- Your JSON gets one more field, "quotes": the ids of the sentences from <web> that answer the question, at most
+  three, e.g. "quotes": ["1.2", "3.1"]. The bank shows them word for word, with their source, under your answer.
+- In key, body and step never write a figure, limit, rate, price or date from <web>, not even as a word: the quoted
+  sentences carry them. Say in your own words what they mean for the question, e.g. "The limit for 2026 did not
+  change; the official figure is quoted below." Never combine or restate figures from different sentences.
+- Pick only sentences that really answer the question, official sources (admin.ch, cantons, SNB) first. If none
+  does, say so honestly and leave "quotes" empty.
 - Never apply <web> to the customer's own accounts, rates or contracts: say nothing about their interest rate, fees
-  or conditions unless <figures> shows it. Instead, say where they can check it (e.g. the account details).
+  or conditions unless <figures> shows it.
 - This is general information, not advice for their personal situation.
 </web_rules>"""
+
+
+def status_note(status: str, enabled: bool) -> str:
+    """What Apertus is told when there is no <web> block, so it never claims it "cannot search the web"."""
+    if not enabled:
+        return ("\n<web_status>The bank's web search is not set up. If the customer asks for something from the web, say "
+                "you can only answer from their own data and general knowledge right now.</web_status>")
+    if status == "off":
+        return ("\n<web_status>The customer switched web search off in the settings. If they want something looked up on "
+                "the web, tell them they can switch it on in the settings (gear icon).</web_status>")
+    if status.startswith("nothing:"):
+        return (f"\n<web_status>The bank searched the web for \"{status[8:]}\" and found nothing usable. Say so honestly "
+                "and answer only what their own data shows.</web_status>")
+    return ("\n<web_status>The bank searches the web for you whenever a general question needs it (prices, laws, limits, "
+            "current rates); this question did not. Never say that you cannot search the web or have no internet "
+            "access.</web_status>")

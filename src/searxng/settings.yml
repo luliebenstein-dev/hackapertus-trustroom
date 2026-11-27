@@ -16,3 +16,19 @@ search:
     - json
 outgoing:
   request_timeout: 4.0
+# Several engines, so one that blocks (live: Google and DuckDuckGo after many test queries) doesn't stop the search.
+engines:
+  - name: bing
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: mojeek
+    disabled: false
+  - name: startpage
+    disabled: false
+  - name: qwant
+    disabled: false
+  - name: yahoo
+    disabled: false
+  - name: wikipedia
+    disabled: false
