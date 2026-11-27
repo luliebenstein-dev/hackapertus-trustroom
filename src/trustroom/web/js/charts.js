@@ -35,17 +35,25 @@ export function chartBox(draw, { height = 220, onClick } = {}) {
   return box;
 }
 
-function niceMax(v) {
+export function niceMax(v) {
   if (v <= 0) return 1;
   const p = 10 ** Math.floor(Math.log10(v));
   return [1, 2, 2.5, 5, 10].map((m) => m * p).find((m) => m >= v);
 }
 
-function axis(min, max, top, bottom, left, right, fmt) {
-  const ticks = 4;
+/** Round axis limits and a round step (1, 2, 2.5 or 5 × a power of ten) that always passes through zero. */
+export function niceScale(lo, hi, count = 4) {
+  if (hi <= lo) hi = lo + 1;
+  const raw = (hi - lo) / count, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((m) => m >= raw - 1e-9);
+  return { lo: Math.floor(lo / step + 1e-9) * step, hi: Math.ceil(hi / step - 1e-9) * step, step };
+}
+
+export function axis(min, max, top, bottom, left, right, fmt, step) {
+  const ticks = step ? Math.round((max - min) / step) : 4;
   let out = "";
   for (let i = 0; i <= ticks; i++) {
-    const v = min + ((max - min) * i) / ticks;
+    const v = Math.abs(min + ((max - min) * i) / ticks) < 1e-9 ? 0 : min + ((max - min) * i) / ticks;
     const y = bottom - ((bottom - top) * i) / ticks;
     out += `<line x1="${left}" x2="${right}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="gl${v === 0 ? " zero" : ""}"/>`;
     out += `<text x="${left - 6}" y="${y + 4}" class="tick" text-anchor="end">${esc(fmt(v))}</text>`;
@@ -53,14 +61,14 @@ function axis(min, max, top, bottom, left, right, fmt) {
   return out;
 }
 
-function xLabels(labels, x, bottom, w, every) {
+export function xLabels(labels, x, bottom, w, every) {
   return labels
     .map((l, i) => (i % every === 0 ? `<text x="${x(i)}" y="${bottom + 16}" class="tick" text-anchor="middle">${esc(l)}</text>` : ""))
     .join("");
 }
 
 /** A bar with rounded top corners (radius r) and a square base on the axis. */
-function barPath(x, y, w, hgt, r) {
+export function barPath(x, y, w, hgt, r) {
   if (hgt <= 0) return "";
   r = Math.min(r, hgt);
   return `M${x.toFixed(1)},${(y + hgt).toFixed(1)}V${(y + r).toFixed(1)}Q${x.toFixed(1)},${y.toFixed(1)} ${(x + r).toFixed(1)},${y.toFixed(1)}`
@@ -68,7 +76,7 @@ function barPath(x, y, w, hgt, r) {
 }
 
 /** A smooth line through the points that never overshoots them (monotone cubic, Fritsch–Carlson). */
-function smooth(pts, move = true) {
+export function smooth(pts, move = true) {
   const n = pts.length;
   if (n < 3) return pts.map(([x, y], i) => `${i || !move ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");
   const d = [], m = [];
@@ -136,8 +144,7 @@ export function lineChart({ labels, series, stacked = false, height = 220, fmt =
       }
       const all = stacked ? stackedVals.flat() : series.flatMap((s) => s.values);
       const rawMin = Math.min(...all), rawMax = Math.max(...all);
-      const min = minZero ? Math.min(0, rawMin) : rawMin - (rawMax - rawMin) * 0.1;
-      const max = niceMax(rawMax);
+      const { lo: min, hi: max, step } = niceScale(minZero ? Math.min(0, rawMin) : rawMin - (rawMax - rawMin) * 0.08, rawMax);
       const x = (i) => left + ((right - left) * i) / Math.max(labels.length - 1, 1);
       const y = (v) => bottom - ((v - min) / (max - min)) * (bottom - top);
       const id = `lc${++uid}`;
@@ -170,7 +177,7 @@ export function lineChart({ labels, series, stacked = false, height = 220, fmt =
         })
         .join("");
       const every = Math.ceil(labels.length / Math.max(Math.floor((right - left) / 52), 1));
-      return `<svg width="${W}" height="${H}" class="lines">${axis(min, max, top, bottom, left, right, fmt)}${paths}${hovers}${xLabels(labels, x, bottom, W, every)}</svg>`;
+      return `<svg width="${W}" height="${H}" class="lines">${axis(min, max, top, bottom, left, right, fmt, step)}${paths}${hovers}${xLabels(labels, x, bottom, W, every)}</svg>`;
     },
     { height },
   );

@@ -47,7 +47,7 @@ export function animateIn() {
 const NUMBER = /^([^\d]*?)(\d{1,3}(?:[’']\d{3})+|\d+)([.,]\d+)?(.*)$/s;
 
 /** Counts the first number in each element's first text node up from zero (amounts keep their format). */
-export function countUp(root, selector = ".gh-amount, .sp-money, .kpi-value, .dream-amount") {
+export function countUp(root, selector = ".gh-amount, .sp-money, .kpi-value, .dream-amount, .az-stat-value") {
   if (reduced()) return;
   for (const el of root.querySelectorAll(selector)) {
     const node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && /\d/.test(n.textContent));
