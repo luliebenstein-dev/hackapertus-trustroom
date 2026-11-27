@@ -1,92 +1,117 @@
-// A few questions at the start. Answers the accounts suggest are preselected (and marked as such);
-// the customer can change everything, and can answer again any time from the settings.
+// Onboarding: six questions in about a minute (spec §1), then the consent screen.
+// Each question can be skipped. Hints from the accounts exist only for Q1, Q5 and Q6 and are shown as
+// "suggested from your accounts", never pre-ticked. Q2 (knowledge) and Q4 (feelings about losses) are never
+// guessed from data. Everything can be changed later in the settings.
 
 import { api } from "./api.js";
 import { THEMES } from "./dream.js";
 import { chf, h, icon, iconEl } from "./util.js";
 
-const VIEWS = [
-  ["calm", "Just tell me if everything is okay", "A calm view: what's fine, and what needs doing. No charts.", "check"],
-  ["overview", "A clear overview with the key numbers", "Main figures, a few simple charts and what's coming up.", "list"],
-  ["deep", "All the details, charts and history", "Trends over years, asset classes, tables you can dig into.", "chart"],
+const QUESTIONS = [
+  { key: "depth", title: (n) => `Hi ${n}! When you open this page, what do you want to see first?`,
+    options: [["ok", "Just whether everything is OK", "A calm view: what's fine, and what needs doing.", "check"],
+              ["overview", "A short overview with the main numbers", "Key figures, a few simple charts, what's coming up.", "list"],
+              ["all", "All the details and charts", "Trends over years, asset classes, tables to dig into.", "chart"]] },
+  { key: "literacy", title: () => "How comfortable are you with money terms like interest, ETF or budget?",
+    options: [["low", "Not really, keep it simple"], ["mid", "I know the basics"], ["high", "Very, use the proper terms"]] },
+  { key: "time", title: () => "How much time do you want to spend on your money?",
+    options: [["low", "As little as possible"], ["mid", "A few minutes a week"], ["high", "I enjoy taking time for it"]] },
+  { key: "losses", title: () => "If your balance or investments drop, how does that feel?",
+    options: [["stress", "It stresses me", "Tell me gently, and only when something needs doing."],
+              ["calm", "I want to know, calmly"], ["all", "Show me every number", "Ups and downs."]] },
+  { key: "focus", title: () => "What's on your mind? (up to 3)", multi: true },
+  { key: "contact", title: () => "When should we get in touch?",
+    options: [["on_demand", "Only when I need to do something"], ["weekly", "A short weekly summary"], ["daily", "Whenever something changes"]] },
 ];
 const TOPICS = [
-  ["month", "Getting through the month"], ["cushion", "Building a safety cushion"], ["goal", "Saving for something special"],
-  ["spending", "Understanding where my money goes"], ["invest", "My investments"], ["mortgage", "My mortgage and home"],
+  ["month", "Getting through the month"], ["cushion", "A safety cushion"], ["goal", "Saving for something"],
+  ["spending", "Where my money goes"], ["invest", "Growing my investments"], ["mortgage", "Home and mortgage"],
 ];
 const GOAL_KINDS = [["car", "A car", "New car"], ["trip", "A trip", "Big trip"], ["home", "A home", "Own home"], ["other", "Something else", ""]];
 
 export function startOnboarding(root, room, firstName, onDone) {
-  const s = room.suggested;
+  const hint = room.suggested || {};
   const prev = room.profile.answers || {};
   const accounts = room.facts.accounts.filter((a) => a.type !== "pillar3a");
   const bestSavings = [...accounts].filter((a) => a.type === "savings").sort((a, b) => b.balance - a.balance)[0];
   const prevGoal = room.profile.goal;
   const answers = {
-    view: prev.view || s.view, focus: [...(prev.focus || s.focus)], free_text: prev.free_text || "",
+    depth: prev.depth ?? null, literacy: prev.literacy ?? null, time: prev.time ?? null, losses: prev.losses ?? null,
+    focus: [...(prev.focus || [])], contact: prev.contact ?? null,
+    consent: Boolean(room.profile.consent?.behavioural_profiling?.granted), free_text: prev.free_text || "",
     goal: prevGoal ? { ...prevGoal, target_date: prevGoal.target_date || "" }
       : { kind: null, name: "", target: "", target_date: "", account_id: bestSavings?.account_id || "" },
   };
   let step = 0;
 
+  const suggested = (key, value) => (key === "focus" ? (hint.focus || []).includes(value) : hint[key] === value);
   const tag = (on) => (on ? h("span", { class: "suggested" }, "suggested from your accounts") : null);
 
-  const viewStep = () => h("div", {},
-    h("h2", {}, `Hi ${firstName}! How would you like to see your money?`),
-    h("p", { class: "muted" }, "Your TrustRoom arranges itself around you."),
-    h("div", { class: "choices" }, VIEWS.map(([id, title, text, ic]) =>
-      h("button", { class: `choice ${answers.view === id ? "on" : ""}`, onclick: () => { answers.view = id; render(); } },
-        h("span", { class: "choice-icon", html: icon(ic, 26) }),
-        h("span", { class: "choice-text" }, h("b", {}, title), h("span", { class: "muted small" }, text), tag(s.view === id))))));
-
-  const topicStep = () => h("div", {},
-    h("h2", {}, "What's on your mind at the moment?"),
-    h("p", { class: "muted" }, "Pick up to three. These come first in your TrustRoom."),
-    h("div", { class: "chips" }, TOPICS.map(([id, label]) =>
-      h("button", { class: `chip ${answers.focus.includes(id) ? "on" : ""}`, onclick: () => {
-        answers.focus = answers.focus.includes(id) ? answers.focus.filter((x) => x !== id) : [...answers.focus, id].slice(-3);
-        render();
-      } }, answers.focus.includes(id) ? iconEl("check", 14) : null, label,
-        s.focus.includes(id) ? h("span", { class: "dot-suggested", title: "suggested from your accounts" }) : null))),
-    h("p", { class: "muted small" }, h("span", { class: "dot-suggested" }), " suggested from your accounts"));
+  const questionStep = (q) => () => {
+    if (q.multi) {
+      return h("div", {},
+        h("h2", {}, q.title(firstName)),
+        h("p", { class: "muted" }, "These come first in your TrustRoom."),
+        h("div", { class: "chips" }, TOPICS.map(([id, label]) =>
+          h("button", { class: `chip ${answers.focus.includes(id) ? "on" : ""}`, onclick: () => {
+            answers.focus = answers.focus.includes(id) ? answers.focus.filter((x) => x !== id) : [...answers.focus, id].slice(-3);
+            render();
+          } }, answers.focus.includes(id) ? iconEl("check", 14) : null, label,
+            suggested("focus", id) ? h("span", { class: "dot-suggested", title: "suggested from your accounts" }) : null))),
+        (hint.focus || []).length ? h("p", { class: "muted small" }, h("span", { class: "dot-suggested" }), " suggested from your accounts") : null);
+    }
+    return h("div", {},
+      h("h2", {}, q.title(firstName)),
+      h("div", { class: "choices" }, q.options.map(([id, title, text, ic]) =>
+        h("button", { class: `choice ${answers[q.key] === id ? "on" : ""}`, onclick: () => { answers[q.key] = id; step++; render(); } },
+          ic ? h("span", { class: "choice-icon", html: icon(ic, 24) }) : null,
+          h("span", { class: "choice-text" }, h("b", {}, title), text ? h("span", { class: "muted small" }, text) : null,
+            tag(suggested(q.key, id)))))));
+  };
 
   const goalStep = () => {
     const g = answers.goal;
     const field = (label, input) => h("label", { class: "field" }, h("span", {}, label), input);
-    const name = h("input", { type: "text", value: g.name, maxlength: 60, placeholder: "e.g. Sports car", oninput: (e) => { g.name = e.target.value; navState(); } });
-    const target = h("input", { type: "number", min: 1, step: 100, value: g.target, placeholder: "e.g. 40000", inputmode: "numeric", oninput: (e) => { g.target = e.target.value; navState(); } });
-    const date = h("input", { type: "month", value: g.target_date, min: room.facts.today.slice(0, 7), oninput: (e) => { g.target_date = e.target.value; } });
-    const account = h("select", { onchange: (e) => { g.account_id = e.target.value; } },
-      h("option", { value: "" }, "Nowhere yet, start from zero"),
-      accounts.map((a) => h("option", { value: a.account_id, selected: a.account_id === g.account_id ? true : null }, `${a.name} (${chf(a.balance, { round: true })})`)));
     return h("div", {},
       h("h2", {}, "What are you saving for?"),
-      h("p", { class: "muted" }, "Your TrustRoom builds a plan for it from your own numbers."),
+      h("p", { class: "muted" }, "Your TrustRoom builds a plan for it from your own numbers. Optional."),
       h("div", { class: "goal-kinds" }, GOAL_KINDS.map(([id, label, defaultName]) =>
         h("button", { class: `goal-kind ${g.kind === id ? "on" : ""}`, style: { "--accent": THEMES[id].accent }, onclick: () => {
           if (!g.name || GOAL_KINDS.some(([, , n]) => n && n === g.name)) g.name = defaultName;
           g.kind = id; render();
         } }, h("span", { class: `goal-kind-art kind-${id}`, html: THEMES[id].art }), label))),
       g.kind ? h("div", { class: "goal-form" },
-        field("Name", name), field("Amount (CHF)", target), field("By when? (optional)", date), field("Saved on", account)) : null);
+        field("Name", h("input", { type: "text", value: g.name, maxlength: 60, placeholder: "e.g. Sports car", oninput: (e) => { g.name = e.target.value; navState(); } })),
+        field("Amount (CHF)", h("input", { type: "number", min: 1, step: 100, value: g.target, placeholder: "e.g. 40000", inputmode: "numeric", oninput: (e) => { g.target = e.target.value; navState(); } })),
+        field("By when? (optional)", h("input", { type: "month", value: g.target_date, min: room.facts.today.slice(0, 7), oninput: (e) => { g.target_date = e.target.value; } })),
+        field("Saved on", h("select", { onchange: (e) => { g.account_id = e.target.value; } },
+          h("option", { value: "" }, "Nowhere yet, start from zero"),
+          accounts.map((a) => h("option", { value: a.account_id, selected: a.account_id === g.account_id ? true : null }, `${a.name} (${chf(a.balance, { round: true })})`))))) : null);
   };
 
-  const noteStep = () => {
-    const ta = h("textarea", { rows: 3, placeholder: "e.g. “Numbers stress me out, just tell me what to do”", oninput: (e) => { answers.free_text = e.target.value; } });
+  const consentStep = () => {
+    const ta = h("textarea", { rows: 2, placeholder: "Optional: anything else? e.g. “Numbers stress me out”", oninput: (e) => { answers.free_text = e.target.value; } });
     ta.value = answers.free_text;
+    const box = h("input", { type: "checkbox", checked: answers.consent ? true : null, onchange: (e) => { answers.consent = e.target.checked; } });
     return h("div", {},
-      h("h2", {}, "Anything else I should know?"),
-      h("p", { class: "muted" }, `Optional. In your own words; ${room.llm ? "Apertus, the bank's own AI," : "your TrustRoom"} reads it to fine-tune the view. It stays inside the bank.`),
-      ta);
+      h("h2", {}, "One last thing: may your TrustRoom learn from how you use it?"),
+      h("p", { class: "muted" }, "If you say yes, it notices which parts you open and which you skip, and slowly arranges itself around that. "
+        + "Bigger changes are always suggested first. You can see, lock and reset everything at any time, and switch this off."),
+      h("label", { class: "consent" }, box, h("span", {}, h("b", {}, "Yes, learn from my usage"), h("span", { class: "muted small" }, " Stays inside the bank. Never used for advertising or anything else."))),
+      ta,
+      h("p", { class: "muted small" }, `Your answers and memories stay inside the bank. ${room.llm ? "Apertus, the bank's own AI, reads the note." : ""}`));
   };
 
-  const steps = () => [viewStep, topicStep, ...(answers.focus.includes("goal") ? [goalStep] : []), noteStep];
+  const steps = () => [...QUESTIONS.slice(0, 4).map(questionStep), questionStep(QUESTIONS[4]),
+    ...(answers.focus.includes("goal") ? [goalStep] : []), questionStep(QUESTIONS[5]), consentStep];
 
   let nextBtn = null;
   function canGo() {
     const current = steps()[step];
-    if (current === topicStep) return answers.focus.length > 0;
-    if (current === goalStep) return Boolean(answers.goal.kind && answers.goal.name.trim() && Number(answers.goal.target) > 0);
+    if (current === goalStep) {
+      const g = answers.goal;
+      return !g.kind || Boolean(g.name.trim() && Number(g.target) > 0);
+    }
     return true;
   }
   function navState() { if (nextBtn) nextBtn.disabled = !canGo(); }
@@ -103,7 +128,9 @@ export function startOnboarding(root, room, firstName, onDone) {
         list[step](),
         h("div", { class: "ob-nav" },
           step ? h("button", { class: "btn btn-ghost", onclick: () => { step--; render(); } }, "Back") : h("span"),
-          nextBtn)));
+          h("div", { class: "ob-nav-right" },
+            !last ? h("button", { class: "link", onclick: () => { step++; render(); } }, "Skip") : null,
+            nextBtn))));
     navState();
   }
 
@@ -114,8 +141,12 @@ export function startOnboarding(root, room, firstName, onDone) {
     const tick = (i) => list.children[i]?.classList.add("done");
     const timers = [setTimeout(() => tick(0), 500), setTimeout(() => tick(1), 1100)];
     const g = answers.goal;
-    const payload = { view: answers.view, focus: answers.focus, free_text: answers.free_text,
-      goal: answers.focus.includes("goal") && g.kind ? { ...g, target: Number(g.target), target_date: g.target_date || null, account_id: g.account_id || null } : null };
+    const payload = {
+      ...Object.fromEntries(["depth", "literacy", "time", "losses", "contact"].filter((k) => answers[k]).map((k) => [k, answers[k]])),
+      focus: answers.focus, consent: answers.consent, free_text: answers.free_text,
+      goal: answers.focus.includes("goal") && g.kind && Number(g.target) > 0
+        ? { ...g, target: Number(g.target), target_date: g.target_date || null, account_id: g.account_id || null } : null,
+    };
     try {
       const [result] = await Promise.all([api.onboarding(payload), new Promise((r) => setTimeout(r, 1700))]);
       timers.forEach(clearTimeout); tick(0); tick(1); tick(2);

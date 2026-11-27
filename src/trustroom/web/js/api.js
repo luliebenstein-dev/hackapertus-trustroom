@@ -27,6 +27,8 @@ export const api = {
   reset: (scope) => call("POST", "api/profile/reset", { scope }),
   narrative: () => call("GET", "api/narrative"),
   chat: (messages) => call("POST", "api/chat", { messages }),
+  exportProfile: () => call("GET", "api/profile/export"),
+  deleteProfile: () => call("DELETE", "api/profile"),
   compose: (request) => call("POST", "api/compose", request),
   memories: {
     list: () => call("GET", "api/memories"),

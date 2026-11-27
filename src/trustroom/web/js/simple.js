@@ -56,11 +56,28 @@ export function renderSimple(ctx) {
   const todoSection = h("section", { class: "sv-block sv-todo-block", "data-module": "actions" },
     h("h3", {}, todo.length === 0 ? "Nothing to do right now" : todo.length === 1 ? "One thing to do" : `${todo.length} things to look at`),
     todo.length
-      ? h("ol", { class: "sv-todo" }, todo.map((a) =>
-          h("li", { class: `sev-${a.severity}` },
-            h("div", { class: "sv-todo-text" }, h("b", {}, h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "actions", alert: a.id }), title: "See how this fits together" }, a.title)), h("span", {}, a.simple)),
-            a.action ? h("button", { class: "btn btn-primary btn-small", onclick: go(a.action.path, "actions") }, a.action.label, iconEl("arrow", 14)) : null)))
+      ? todoList(todo)
       : h("p", { class: "muted" }, "Enjoy your day."));
+
+  // Spec §3c: at most 3 next steps at once; 🔴 are never collapsed.
+  function todoList(items) {
+    const urgent = items.filter((a) => a.severity === "urgent");
+    const shownCount = Math.max(urgent.length, 3);
+    const first = items.slice(0, shownCount), rest = items.slice(shownCount);
+    return h("div", {}, todoItems(first, 1),
+      rest.length ? details(`and ${rest.length} more`, todoItems(rest, shownCount + 1), ctx, "actions") : null);
+  }
+
+  function todoItems(items, start) {
+    return h("ol", { class: "sv-todo", start, style: { counterReset: `todo ${start - 1}` } }, items.map((a) =>
+          h("li", { class: `sev-${a.severity}` },
+            h("div", { class: "sv-todo-text" }, h("b", {}, h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "actions", alert: a.id }), title: "See how this fits together" }, a.title)), h("span", {}, a.why || a.simple),
+              a.step ? h("span", { class: "sv-step" }, a.step, a.effort ? h("span", { class: "effort" }, iconEl("clock", 12), a.effort) : null) : null),
+            a.action ? h("button", { class: "btn btn-primary btn-small", onclick: () => {
+              ctx.track("trace", { module: "actions" });
+              if (a.action.url) window.open(a.action.url, "_blank", "noopener"); else ctx.nav(a.action.path);
+            } }, a.action.label, iconEl("arrow", 14)) : null)));
+  }
 
   const help = ctx.showSupport
     ? h("section", { class: "sv-help", "data-module": "support" },

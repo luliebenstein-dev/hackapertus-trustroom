@@ -88,6 +88,9 @@ _MODULE_PIECES: dict[str, dict] = {
     "support": dict(about="Free, confidential budget and debt counselling in Switzerland.",
                     lead="Free, confidential help if you want it.", role="help",
                     links=("money_left", "actions")),
+    "fees": dict(about="Bank and trading fees per year, from the bookings and trades.",
+                 lead="What your banking and investing cost in fees.", role="detail",
+                 links=("performance", "spending", "cashflow")),
 }
 
 # New pieces that are not dashboard modules go here, e.g.

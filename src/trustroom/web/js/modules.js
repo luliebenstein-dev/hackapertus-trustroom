@@ -94,13 +94,25 @@ function status(ctx) {
 
 // --- actions ----------------------------------------------------------------------------------------
 
+/** Run an alert's action: an e-banking deep link, or (for free counselling) an external page. */
+export function runAction(ctx, action, module) {
+  if (!action) return;
+  ctx.track("trace", { module });
+  if (action.url) window.open(action.url, "_blank", "noopener");
+  else ctx.nav(action.path);
+}
+
+export const effortChip = (a) => (a.effort ? h("span", { class: "effort", title: "Estimated effort" }, iconEl("clock", 12), a.effort) : null);
+
 function actions(ctx) {
   const items = openAlerts(ctx.facts);
-  const go = (a) => { ctx.track("trace", { module: "actions" }); ctx.nav(a.action.path); };
   const row = (a) => h("li", { class: `sev-${a.severity}` },
     h("span", { class: "sev-icon", html: icon(SEVERITY[a.severity].icon, 15) }),
-    h("div", { class: "alert-main" }, h("div", { class: "alert-title" }, h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "actions", alert: a.id }), title: "See how this fits together" }, a.title)), h("div", { class: "muted small" }, a.simple)),
-    a.action ? h("button", { class: "btn btn-ghost btn-small", onclick: () => go(a) }, a.action.label) : null);
+    h("div", { class: "alert-main" },
+      h("div", { class: "alert-title" }, h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "actions", alert: a.id }), title: "See how this fits together" }, a.title)),
+      h("div", { class: "muted small" }, a.why || a.simple),
+      a.step ? h("div", { class: "alert-step" }, h("b", {}, "Next step: "), a.step, " ", effortChip(a)) : null),
+    a.action ? h("button", { class: "btn btn-ghost btn-small", onclick: () => runAction(ctx, a.action, "actions") }, a.action.label) : null);
   const first = items.slice(0, 3), rest = items.slice(3);
   return {
     body: h("div", {},
@@ -327,6 +339,15 @@ function yearly(ctx) {
   return {
     body: views(ctx, "yearly", [
       { label: "Chart", render: () => barChart({ labels, series: classes.map((c) => ({ name: c, color: CLASS_COLORS[c], values: years.map((y) => y[c]) })), height: 190, tipFmt: (v) => chf(v, { round: true }) }) },
+      { label: "Returns", render: () => h("div", {},
+        table([
+          { label: "Year", render: (r) => (r.ytd ? `${r.year} YTD` : r.year) },
+          ...classes.map((c) => ({ label: c, num: true, render: (r) => {
+            const x = r.classes[c];
+            return x ? h("span", { title: `${x.method}; gain ${chf(x.gain, { round: true, sign: true })}` }, x.return === null || x.return === undefined ? "–" : pct(x.return, 1)) : "–";
+          } })),
+        ], f.returns || []),
+        h("p", { class: "muted small" }, "Investments and pillar 3a: money-weighted (Modified Dietz), so your deposits don't count as performance. Cash: interest ÷ average balance; interest is booked at year end.")) },
       { label: "Table", render: () => table([
         { label: "Year", render: (y) => (y.ytd ? `${y.year} YTD` : y.year) },
         ...classes.map((c) => ({ label: c, num: true, render: (y) => chf(y[c], { round: true }) })),
@@ -351,6 +372,9 @@ function performance(ctx) {
         kpi("Gain", chf(p.gain, { round: true, sign: true }), p.invested ? pct(p.gain / p.invested, 1) : null)),
       lineChart({ labels: s.map((x) => month(x.date.slice(0, 7), { year: true })), height: 170, minZero: false, tipFmt: (v) => chf(v, { round: true }),
         series: [{ name: "Value", color: "#E0A458", values: s.map((x) => x.value), area: true }, { name: "Paid in", color: "#5C7C9C", dashed: true, values: s.map((x) => x.invested) }] }),
+      ctx.facts.drawdown ? h("div", { class: "kpi-row" },
+        kpi("Max drawdown", pct(ctx.facts.drawdown.max_pct, 1), ctx.facts.drawdown.peak_month ? `${month(ctx.facts.drawdown.peak_month, { year: true })} → ${month(ctx.facts.drawdown.trough_month, { year: true })}` : "since start"),
+        kpi("From the peak now", pct(ctx.facts.drawdown.current_pct, 1), "adjusted for your deposits")) : null,
       h("p", { class: "muted small" }, `12 months: ${chf(p.value_change_1y, { round: true, sign: true })}, incl. ${chf(p.net_contributions_1y, { round: true })} paid in. Past performance is no guide to the future; not investment advice.`)),
     trace: { label: "Open portfolio", path: p.path },
     widget: () => ({ title: "Portfolio value vs. paid in", custom: { format: "declarative", spec: { type: "line", currency: "CHF",
@@ -366,19 +390,75 @@ const en = (label) => LABEL_EN[label] || label;
 function allocation(ctx) {
   const p = ctx.facts.portfolio;
   const d = (rows) => donut({ items: rows.map((r, i) => ({ label: en(r.label), value: r.value_chf, color: PALETTE[i % PALETTE.length] })), size: 120, fmt: (v) => chf(v, { round: true }) });
+  const target = ctx.profile?.allocation_target;
+  const vsTarget = () => {
+    const rows = p.allocation.asset_class;
+    if (!target) return targetEditor(ctx, rows, null);
+    return h("div", {},
+      h("div", { class: "target-rows" }, rows.map((r) => {
+        const want = (target[r.label] ?? 0) * 100, have = r.weight_pct, off = have - want;
+        return h("div", { class: `target-row ${Math.abs(off) > 10 ? "off" : ""}` },
+          h("div", { class: "target-head" }, h("span", {}, en(r.label)), h("span", { class: "muted small" }, `${have.toFixed(0)}% · target ${want.toFixed(0)}% · ${off >= 0 ? "+" : ""}${off.toFixed(0)}pp`)),
+          h("div", { class: "target-track" }, h("div", { class: "target-fill", style: { width: `${Math.min(have, 100)}%` } }),
+            h("div", { class: "target-mark", style: { left: `${Math.min(want, 100)}%` }, title: "Your target" })));
+      })),
+      details("Change target", targetEditor(ctx, rows, target), ctx, "allocation"));
+  };
+  const conc = ctx.facts.concentration;
   return {
     body: views(ctx, "allocation", [
+      { label: "Vs. target", render: vsTarget },
       { label: "Class", render: () => d(p.allocation.asset_class) },
       { label: "Currency", render: () => d(p.allocation.currency) },
       { label: "Region", render: () => d(p.allocation.region) },
-      { label: "Positions", render: () => table([
-        { label: "Position", render: (x) => h("span", { title: x.isin }, x.name) },
-        { label: "Value", num: true, render: (x) => chf(x.value, { round: true }) },
-        { label: "%", num: true, render: (x) => x.weight_pct.toFixed(1) },
-      ], p.positions) },
+      { label: "Positions", render: () => h("div", {},
+        conc ? h("div", { class: "kpi-row" },
+          kpi("Biggest position", `${conc.top_pct.toFixed(0)}%`, conc.all_diversified ? "a diversified fund" : conc.top_name),
+          kpi("Top 3", `${conc.top3_pct.toFixed(0)}%`), kpi("Foreign currency", `${conc.foreign_currency_pct.toFixed(0)}%`)) : null,
+        table([
+          { label: "Position", render: (x) => h("span", { title: x.isin }, x.name) },
+          { label: "Value", num: true, render: (x) => chf(x.value, { round: true }) },
+          { label: "%", num: true, render: (x) => x.weight_pct.toFixed(1) },
+        ], p.positions)) },
     ]),
     trace: { label: "Open positions", path: "/portfolio?tab=allocation" },
     widget: () => ({ title: "Portfolio by asset class", custom: { format: "declarative", spec: { type: "donut", currency: "CHF", data: p.allocation.asset_class.map((r) => ({ label: en(r.label), value: r.value_chf })) }, prompt: "Show my portfolio allocation", created_by: CREATED_BY } }),
+  };
+}
+
+/** Inputs for the customer's own allocation target (shares in %, must add up to 100). Information only. */
+function targetEditor(ctx, rows, current) {
+  const values = Object.fromEntries(rows.map((r) => [r.label, current ? Math.round((current[r.label] ?? 0) * 100) : Math.round(r.weight_pct)]));
+  const sum = h("span", { class: "muted small" });
+  const update = () => { const t = Object.values(values).reduce((a, b) => a + (Number(b) || 0), 0); sum.textContent = `Total ${t}%`; sum.classList.toggle("error", t !== 100); };
+  const inputs = rows.map((r) => h("label", { class: "field" }, h("span", {}, en(r.label)),
+    h("input", { type: "number", min: 0, max: 100, step: 1, value: values[r.label], oninput: (e) => { values[r.label] = Number(e.target.value); update(); } })));
+  update();
+  return h("div", { class: "target-editor" },
+    current ? null : h("p", { class: "muted small" }, "Set your own target allocation to compare against. It's your plan; we only show the difference, never a recommendation."),
+    h("div", { class: "goal-form" }, inputs), sum,
+    h("div", { class: "row-buttons" },
+      h("button", { class: "btn btn-primary btn-small", onclick: () => {
+        const total = Object.values(values).reduce((a, b) => a + (Number(b) || 0), 0);
+        if (total !== 100) { sum.classList.add("error"); return; }
+        ctx.patch({ allocation_target: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v / 100])) }, "Target saved");
+      } }, current ? "Save target" : "Set target"),
+      current ? h("button", { class: "btn btn-ghost btn-small", onclick: () => ctx.patch({ clear_target: true }, "Target removed") }, "Remove target") : null));
+}
+
+function fees(ctx) {
+  const rows = (ctx.facts.fees || []).filter((x) => x.total > 0);
+  const last = rows.at(-1);
+  return {
+    body: h("div", {},
+      last ? h("div", { class: "kpi-row" }, kpi(`Fees ${last.year}${last.year === ctx.facts.today.slice(0, 4) ? " so far" : ""}`, chf(last.total, { round: last.total >= 100 }), `bank ${chf(last.bank)} · trading ${chf(last.trading)}`)) : null,
+      table([
+        { label: "Year", render: (r) => r.year },
+        { label: "Bank", num: true, render: (r) => chf(r.bank) },
+        { label: "Trading", num: true, render: (r) => chf(r.trading) },
+        { label: "Total", num: true, render: (r) => h("b", {}, chf(r.total)) },
+      ], rows, { onRow: (r) => { if (r.bank_ids.length) { ctx.track("trace", { module: "fees" }); ctx.nav(`/movements?ids=${r.bank_ids.join(",")}`); } } }),
+      h("p", { class: "muted small" }, "Fund running costs (TER) are not in the bank data, so they're not included.")),
   };
 }
 
@@ -423,4 +503,4 @@ function kpis(ctx) {
   };
 }
 
-export const MODULES = { status, dream, actions, money_left: moneyLeft, upcoming, goals, support, spending, cashflow, networth, yearly, performance, allocation, mortgage, kpis };
+export const MODULES = { status, dream, actions, money_left: moneyLeft, upcoming, goals, support, spending, cashflow, networth, yearly, performance, allocation, mortgage, kpis, fees };

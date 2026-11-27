@@ -1,27 +1,46 @@
-"""Complexity is the one style choice: the tone follows it."""
+"""One style choice: there is no tone setting of its own.
+
+The view comes from the customer's answers (detail, time, knowledge), and the wording follows the answers about
+financial terms and about losses (spec §3a). `set_view` is the design system's calm / overview / deep choice,
+stored as a stated depth.
+"""
 
 import unittest
 
 from app import profile as profiles
 
 
-class ComplexityDrivesTone(unittest.TestCase):
-    def test_tone_follows_detail(self):
-        for view, tone in (("calm", "reassuring"), ("overview", "factual"), ("deep", "expert")):
-            self.assertEqual(profiles.tone_of({"detail": profiles.VIEWS[view]}), tone)
+def answered(interpretation=None, **answers):
+    p = profiles.new_profile("CUST-X")
+    profiles.apply_answers(p, {"focus": [], **answers}, interpretation)
+    return p
 
-    def test_set_view_changes_detail_and_tone(self):
-        p = profiles.new_profile("CUST-X")
+
+class ComplexityAndTone(unittest.TestCase):
+    def test_tone_follows_knowledge_and_losses(self):
+        self.assertEqual(profiles.tone_of(answered(literacy="low")), "reassuring")
+        self.assertEqual(profiles.tone_of(answered(literacy="mid", losses="calm")), "factual")
+        self.assertEqual(profiles.tone_of(answered(literacy="high", losses="all")), "expert")
+        # Losses that stress the customer keep the wording gentle, even with a lot of knowledge.
+        self.assertEqual(profiles.tone_of(answered(literacy="high", losses="stress")), "reassuring")
+
+    def test_old_style_profiles_fall_back_to_the_view(self):
+        self.assertEqual(profiles.tone_of({"detail": 0.1}), "reassuring")
+        self.assertEqual(profiles.tone_of({"detail": 0.9}), "expert")
+
+    def test_set_view_is_a_stated_depth(self):
+        p = answered(depth="overview", time="mid", literacy="mid")
+        self.assertEqual(profiles.mode_of(p["detail"]), "balanced")
         self.assertTrue(profiles.set_view(p, "deep"))
         self.assertEqual(profiles.mode_of(p["detail"]), "detailed")
-        self.assertEqual(p["tone"], "expert")
+        self.assertEqual(p["dimensions"]["depth"]["source"], "stated")
         self.assertFalse(profiles.set_view(p, "deep"))  # unchanged
         self.assertFalse(profiles.set_view(p, "loud"))  # unknown view
 
     def test_onboarding_ignores_a_tone_answer(self):
-        p = profiles.new_profile("CUST-X")
-        profiles.apply_answers(p, {"view": "calm", "focus": ["month"], "tone": "expert"}, {"tone": "expert"})
+        p = answered(interpretation={"tone": "expert"}, view="calm", tone="expert", literacy="low")
         self.assertEqual(p["tone"], "reassuring")
+        self.assertNotIn("tone", p["answers"])
 
 
 

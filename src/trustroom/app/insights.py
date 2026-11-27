@@ -435,6 +435,128 @@ def build_facts(raw: dict, today: date) -> dict:
     spare_savings = sum(a["current_balance_chf"] for a in spare)
     spare_account = max(spare, key=lambda a: a["current_balance_chf"])["account_id"] if spare else None
 
+    # --- Signals for the alert rules (R3, R5, R7, R11) ---------------------------------------
+    recent = [b for b in spend if b["_date"] > today - timedelta(days=14)]
+    seen_before = {b["counterparty_name"] for b in spend if b["_date"] <= today - timedelta(days=14)}
+    suspicious = []
+    for i, x in enumerate(recent):  # R3: the same charge twice within 48 hours
+        for y in recent[i + 1:]:
+            if (x["counterparty_name"] == y["counterparty_name"] and x["amount"] == y["amount"] and -x["amount"] > 50
+                    and abs((x["_date"] - y["_date"]).days) <= 2 and x["transaction_type"] in ("debit_card", "twint_merchant")):
+                suspicious.append({"kind": "duplicate", "merchant": x["counterparty_name"], "amount": _r(-x["amount"]),
+                                   "booking_ids": [x["booking_id"], y["booking_id"]], "date": y["booking_date"]})
+    for x in recent:  # R3: a large foreign purchase at a merchant never seen before
+        if (x.get("original_currency") or "CHF") != "CHF" and -x["amount"] > 500 and x["counterparty_name"] not in seen_before:
+            suspicious.append({"kind": "foreign", "merchant": x["counterparty_name"], "amount": _r(-x["amount"]),
+                               "booking_ids": [x["booking_id"]], "date": x["booking_date"]})
+
+    recurring: dict[str, list[dict]] = defaultdict(list)  # R7: fixed recurring amounts that went up
+    for b in spend:
+        if b["transaction_type"] in ("standing_order", "direct_debit"):
+            recurring[b["counterparty_name"]].append(b)
+    price_increases = []
+    for payee, items in recurring.items():
+        if len(items) < 4 or items[-1]["_date"] <= today - timedelta(days=45):
+            continue
+        prev = [-b["amount"] for b in items[-4:-1]]
+        new = -items[-1]["amount"]
+        if max(prev) - min(prev) < 0.01 and new > prev[-1] * 1.10 and new - prev[-1] > 5:
+            price_increases.append({"payee": payee, "old": _r(prev[-1]), "new": _r(new),
+                                    "booking_ids": [items[-2]["booking_id"], items[-1]["booking_id"]]})
+
+    fixed_monthly = sum(sum(v for k, v in by_month[m]["by_cat"].items() if k in FIXED_CATEGORIES) for m in last3) / max(len(last3), 1)
+
+    tax_accounts = [a for a in accounts if a["type"] == "savings" and re.search(r"steuer|tax", f"{a['name']} {a.get('purpose') or ''}", re.I)]
+    tax_due = [u for u in upcoming if _d(u["due_date"]) <= today + timedelta(days=30)
+               and re.search(r"steuer|tax", f"{u['payee_name']} {u.get('description') or ''}", re.I)]
+
+    # --- Analyst metrics: returns per asset class and year, drawdown, fees, concentration -------
+    hist_by_month = {r["month"]: r for r in history}
+    trades = [t for t in portfolio_tx if t.get("side") in ("buy", "savings_plan", "sell")]
+    pillar_ids = {a["account_id"] for a in accounts if a["type"] == "pillar3a"}
+    liquid_ids = {a["account_id"] for a in accounts if a["type"] in LIQUID_TYPES}
+    flows_by_class = {
+        "Investments": [(_d(t["trade_date"]), (t["amount_chf"] + (t.get("fees_chf") or 0)) * (-1 if t["side"] == "sell" else 1))
+                        for t in trades],
+        "Pillar 3a": [(b["_date"], b["amount"]) for b in bookings if b["account_id"] in pillar_ids and b["transaction_type"] != "interest"],
+    }
+
+    def modified_dietz(cls: str, start_m: str, end_m: str) -> dict | None:
+        if start_m not in hist_by_month or end_m not in hist_by_month:
+            return None
+        v0, v1 = hist_by_month[start_m][cls], hist_by_month[end_m][cls]
+        d0, d1 = _month_end(start_m), min(_month_end(end_m), today)
+        days = max((d1 - d0).days, 1)
+        flows = [(d, a) for d, a in flows_by_class.get(cls, []) if d0 < d <= d1]
+        net = sum(a for _, a in flows)
+        base = v0 + sum(a * (d1 - d).days / days for d, a in flows)
+        return {"start": _r(v0), "end": _r(v1), "flows": _r(net), "gain": _r(v1 - v0 - net),
+                "return": round((v1 - v0 - net) / base, 4) if base > 1 else None}
+
+    returns = []
+    for y in years:
+        start_m = f"{int(y) - 1}-12"
+        end_m = f"{y}-12" if f"{y}-12" in hist_by_month and f"{y}-12" != current_month else (current_month if y == str(today.year) else None)
+        if start_m not in hist_by_month or not end_m:
+            continue
+        row = {"year": y, "ytd": end_m == current_month, "classes": {}}
+        for cls in active_classes:
+            if cls == "Cash & savings":  # cash earns interest; deposits and spending are not performance
+                interest = sum(b["amount"] for b in bookings if b["transaction_type"] == "interest"
+                               and b["account_id"] in liquid_ids and b["_date"].year == int(y))
+                months_y = [m for m in months if m[:4] == y]
+                avg = sum(hist_by_month[m][cls] for m in months_y) / max(len(months_y), 1)
+                row["classes"][cls] = {"start": hist_by_month[start_m][cls], "end": hist_by_month[end_m][cls],
+                                       "gain": _r(interest), "return": round(interest / avg, 4) if avg > 1 and interest else None,
+                                       "method": "interest / average balance (interest is booked at year end)"}
+            else:
+                md = modified_dietz(cls, start_m, end_m)
+                if md and row["ytd"] and cls == "Pillar 3a" and abs(md["gain"]) < 0.01:
+                    md["return"] = None  # pillar 3a interest is only booked at year end
+                if md:
+                    row["classes"][cls] = md | {"method": "Modified Dietz (money-weighted)"}
+        returns.append(row)
+
+    drawdown = None
+    if has_portfolio:
+        index, peak, worst, peak_m, trough_m, cur_peak_m = 1.0, 1.0, 0.0, None, None, months[0]
+        inv_flows = flows_by_class["Investments"]
+        for prev, m in zip(months, months[1:]):
+            v_prev, v = hist_by_month[prev]["Investments"], hist_by_month[m]["Investments"]
+            f_m = sum(a for d, a in inv_flows if _month(d) == m)
+            if v_prev > 1:
+                index *= 1 + (v - v_prev - f_m) / v_prev
+            if index > peak:
+                peak, cur_peak_m = index, m
+            dd = index / peak - 1
+            if dd < worst:
+                worst, peak_m, trough_m = dd, cur_peak_m, m
+        drawdown = {"max_pct": round(worst, 4), "peak_month": peak_m, "trough_month": trough_m,
+                    "current_pct": round(index / peak - 1, 4), "method": "monthly, adjusted for deposits"}
+
+    fees = []
+    for y in years:
+        bank = [b for b in bookings if b["transaction_type"] == "fee" and b["_date"].year == int(y)]
+        trading = sum(t.get("fees_chf") or 0 for t in portfolio_tx if t["trade_date"][:4] == y)
+        fees.append({"year": y, "bank": _r(-sum(b["amount"] for b in bank)), "trading": _r(trading),
+                     "total": _r(-sum(b["amount"] for b in bank) + trading), "bank_ids": [b["booking_id"] for b in bank]})
+
+    concentration = None
+    positions_raw = raw.get("positions", {}).get("items", [])
+    if has_portfolio and positions_raw:
+        ordered_pos = sorted(positions_raw, key=lambda p: -p["weight_pct"])
+        diversified = lambda p: bool(re.search(r"\b(ETF|Fund|Fonds|Index)\b", p["name"], re.I))  # noqa: E731
+        investable = liquidity + float(portfolio["total_value_chf"])
+        single = [p for p in ordered_pos if not diversified(p)]
+        concentration = {
+            "top_name": ordered_pos[0]["name"], "top_pct": ordered_pos[0]["weight_pct"],
+            "top3_pct": round(sum(p["weight_pct"] for p in ordered_pos[:3]), 2),
+            "foreign_currency_pct": round(sum(p["weight_pct"] for p in ordered_pos if p["currency"] != "CHF"), 2),
+            "single_issuer": [{"name": p["name"], "value": _r(p["market_value_chf"]),
+                               "share_of_investable": round(p["market_value_chf"] / investable, 4)} for p in single],
+            "all_diversified": not single,
+        }
+
     facts = {
         "today": today.isoformat(),
         "customer": {
@@ -470,22 +592,38 @@ def build_facts(raw: dict, today: date) -> dict:
         "loans": loan_facts,
         "missing_income": missing_income,
         "spare_savings": _r(spare_savings), "spare_account": spare_account,
+        "spare_account_name": next((a["name"] for a in spare if a["account_id"] == spare_account), None),
+        "fixed_monthly": _r(fixed_monthly),
+        "suspicious": suspicious, "price_increases": price_increases,
+        "tax": {"due": [{"payee": u["payee_name"], "amount": _r(u["amount_chf"]), "due_date": u["due_date"]} for u in tax_due],
+                "account": ({"account_id": tax_accounts[0]["account_id"], "name": tax_accounts[0]["name"],
+                             "balance": _r(tax_accounts[0]["current_balance_chf"])} if tax_accounts else None)},
+        "returns": returns, "drawdown": drawdown, "fees": fees, "concentration": concentration,
         "flags": {"tight_budget": tight, "has_portfolio": has_portfolio, "has_loans": bool(loan_items),
                   "has_goals": bool(goals), "has_salary": bool(payday), "has_instalment": has_instalment,
                   "has_kids": bool(customer.get("children"))},
         "booking_count": len(bookings),
     }
     facts["alerts"] = build_alerts(facts, upcoming, today)
-    order = {"urgent": 0, "attention": 1, "info": 2, "good": 3}
-    worst = min((order[a["severity"]] for a in facts["alerts"]), default=3)
-    facts["status"] = {0: "urgent", 1: "attention"}.get(worst, "good")
+    facts["status"] = status_of(facts["alerts"])
     return facts
+
+
+def status_of(alerts: list[dict]) -> str:
+    """Overall status = the highest level of any active alert (🔴 urgent > 🟡 attention > 🟢)."""
+    order = {"urgent": 0, "attention": 1, "info": 2, "good": 3}
+    worst = min((order[a["severity"]] for a in alerts), default=3)
+    return {0: "urgent", 1: "attention"}.get(worst, "good")
 
 
 # --- Alerts ----------------------------------------------------------------------------------
 
+ASSET_CLASS_EN = {"Aktien": "Equities", "Obligationen": "Bonds", "Immobilien": "Real estate", "Rohstoffe": "Commodities",
+                  "Liquidität": "Cash", "Edelmetalle": "Precious metals"}
+
 def _fmt_chf(x: float) -> str:
-    return f"CHF {x:,.0f}".replace(",", "'") if abs(x) >= 100 else f"CHF {x:,.2f}".replace(",", "'")
+    whole = abs(x) >= 100 or float(x).is_integer()
+    return f"CHF {x:,.0f}".replace(",", "'") if whole else f"CHF {x:,.2f}".replace(",", "'")
 
 
 def _fmt_day(iso: str, ref: date | None = None) -> str:
@@ -494,162 +632,267 @@ def _fmt_day(iso: str, ref: date | None = None) -> str:
     return f"{text} {d.year}" if ref and d.year != ref.year else text
 
 
+def _alert(aid: str, severity: str, topic: str, module: str, title: str, why: str, step: str | None,
+           effort: str | None, action: dict | None = None, **extra) -> dict:
+    """One alert. Every 🔴/🟡 says WHY and exactly ONE next step with an effort estimate (no alarm without a step).
+
+    The thresholds are the same for every customer; the profile only changes how an alert is presented.
+    `module` names the TrustRoom module that shows the details (used for the safety floor in layout.py).
+    """
+    if severity in ("urgent", "attention"):
+        assert step and effort, f"alert {aid} needs a next step and an effort estimate"
+    return {"id": aid, "severity": severity, "topic": topic, "module": module, "title": title,
+            "simple": why, "why": why, "step": step, "effort": effort, "action": action, **extra}
+
+
+def _round_up(x: float, to: int = 10) -> int:
+    return int(-(-x // to) * to)
+
+
 def build_alerts(f: dict, upcoming: list[dict], today: date) -> list[dict]:
+    """The rule table from the spec (R1–R13). Deterministic: same data, same alerts."""
     alerts: list[dict] = []
     ml = f["money_left"]
+    spare_name = f.get("spare_account_name")
+    full = [m for m in f["months"] if not m["partial"]][-12:]
+    avg_net = sum(m["net"] for m in full) / max(len(full), 1)
 
-    # 1. Payment reminders (Mahnung): late fees and, eventually, debt collection.
+    # R2 Payment reminder (Mahnung): late fees and, eventually, debt collection.
     for u in upcoming:
         desc = u.get("description") or ""
         if re.search(r"mahnung|reminder|betreibung", desc, re.I):
-            due = _d(u["due_date"])
-            days = (due - today).days
+            days = (_d(u["due_date"]) - today).days
             nth = re.search(r"(\d+)\.\s*Mahnung", desc)
-            alerts.append({
-                "id": f"reminder-{u.get('source_id')}", "severity": "urgent" if days <= 10 else "attention",
-                "topic": "month", "amount": _r(u["amount_chf"]), "due_date": u["due_date"],
-                "title": f"Pay the {u['payee_name']} bill",
-                "simple": (f"{_fmt_chf(u['amount_chf'])} is due by {_fmt_day(u['due_date'], today)}. "
-                           + (f"This is already reminder no. {nth.group(1)}. " if nth else "This is a payment reminder. ")
-                           + "Paying it now avoids more fees."),
-                "detail": desc,
-                "action": {"label": "Review payment", "path": "/payments?tab=pending"},
-            })
+            alerts.append(_alert(
+                f"reminder-{u.get('source_id')}", "urgent" if days <= 10 else "attention", "month", "upcoming",
+                f"Pay the {u['payee_name']} bill",
+                f"{_fmt_chf(u['amount_chf'])} is due by {_fmt_day(u['due_date'], today)}. "
+                + (f"This is already reminder no. {nth.group(1)}." if nth else "This is a payment reminder."),
+                f"Pay the {_fmt_chf(u['amount_chf'])} now to avoid more fees.", "3 min",
+                {"label": "Review payment", "path": "/payments?tab=pending"},
+                amount=_r(u["amount_chf"]), due_date=u["due_date"], detail=desc))
 
-    # 2. Will the money last until payday?
+    # R3 Possible fraud: a duplicate charge, or a large foreign purchase at a new merchant.
+    for s in f.get("suspicious", []):
+        what = "two identical charges" if s["kind"] == "duplicate" else "an unusual foreign purchase"
+        alerts.append(_alert(
+            f"suspicious-{s['booking_ids'][-1]}", "urgent", "month", "actions",
+            f"Check {what} at {s['merchant']}",
+            f"We see {what} of {_fmt_chf(s['amount'])} at {s['merchant']} ({_fmt_day(s['date'], today)}).",
+            "Check the payment, and block your card if you don't recognise it.", "2 min",
+            {"label": "Show the payments", "path": movements_path(ids=",".join(s["booking_ids"]))},
+            amount=s["amount"], booking_ids=s["booking_ids"]))
+
+    # R1 Overdraft risk / R4 tight month.
     if f["payday"]:
         if ml["after_bills"] < 0:
-            alerts.append({
-                "id": "shortfall-bills", "severity": "urgent", "topic": "month", "amount": ml["after_bills"],
-                "title": "Your bills are higher than your balance",
-                "simple": (f"Until payday on {_fmt_day(ml['until'], today)}, {_fmt_chf(ml['bills_total'])} of bills are due, "
-                           f"but your {ml['account_name']} has {_fmt_chf(ml['balance'])}."),
-                "detail": "Sum of scheduled payments before the next salary vs. current balance.",
-                "action": {"label": "See upcoming payments", "path": "/payments?tab=pending"},
-            })
+            running, below_on = ml["balance"], None
+            for b in sorted(ml["bills"], key=lambda b: b["due_date"]):
+                running -= b["amount"]
+                if running < 0 and below_on is None:
+                    below_on = b
+            deficit = -ml["after_bills"]
+            movable = [b for b in ml["bills"] if not b["to_own_account"]]
+            if f["spare_savings"] >= deficit + 50 and f.get("spare_account"):
+                amount = _round_up(deficit + 50)
+                step = f"Move {_fmt_chf(amount)} from {spare_name} to your {ml['account_name']}."
+                action = {"label": "Transfer", "path": f"/payments/transfer?from={f['spare_account']}&to={ml['account_id']}&amount={amount}"}
+            else:
+                biggest = max(movable or ml["bills"], key=lambda b: b["amount"])
+                step = f"Ask {biggest['payee']} to postpone the {_fmt_chf(biggest['amount'])} payment."
+                action = {"label": "See payments", "path": "/payments?tab=pending"}
+            alerts.append(_alert(
+                "shortfall-bills", "urgent", "month", "money_left",
+                f"Your account could go below zero on {_fmt_day(below_on['due_date'], today)}",
+                f"Your {ml['account_name']} has {_fmt_chf(ml['balance'])}, but {_fmt_chf(ml['bills_total'])} of bills are due "
+                f"before payday on {_fmt_day(ml['until'], today)}.", step, "2 min", action, amount=_r(ml["after_bills"])))
         elif ml["projected_buffer"] < 0:
             gap = -ml["projected_buffer"]
             covered = f["spare_savings"] >= 2 * gap
-            alerts.append({
-                "id": "shortfall-everyday", "severity": "info" if covered else "attention", "topic": "month",
-                "amount": ml["projected_buffer"],
-                "title": (f"{ml['account_name']} may run about {_fmt_chf(gap)} short before payday" if covered
-                          else "Money could get tight before payday"),
-                "simple": (f"After your bills you have {_fmt_chf(ml['after_bills'])} for {ml['days']} days. "
-                           f"You usually spend about {_fmt_chf(ml['typical_everyday_per_day'])} a day on everyday things."
-                           + (" Your savings accounts can easily cover the gap." if covered else "")),
-                "detail": "Projection: balance − scheduled bills − typical everyday spending (last 90 days) until payday.",
-                "action": ({"label": "Transfer from savings", "path": f"/payments/transfer?from={f['spare_account']}&to={ml['account_id']}&amount={round(gap, -1) + 10:.0f}"}
-                           if covered else {"label": "See my spending", "path": f["kpis"]["spending_mtd_path"]}),
-            })
+            per_day = ml["after_bills"] / max(ml["days"], 1)
+            realistic = per_day >= 0.5 * ml["typical_everyday_per_day"]
+            alerts.append(_alert(
+                "shortfall-everyday", "info" if covered else "attention", "month", "money_left",
+                f"{ml['account_name']} may run about {_fmt_chf(gap)} short before payday" if covered
+                else "Money could get tight before payday",
+                f"After your bills you have {_fmt_chf(ml['after_bills'])} for {ml['days']} days. "
+                f"You usually spend about {_fmt_chf(ml['typical_everyday_per_day'])} a day on everyday things.",
+                (f"If you need it, move {_fmt_chf(_round_up(gap))} from {spare_name}." if covered
+                 else f"Try to keep everyday spending to about {_fmt_chf(per_day)} a day until {_fmt_day(ml['until'], today)}."
+                 if realistic else "Check which payments could wait until after payday."),
+                "2 min" if covered else "1 min" if realistic else "5 min",
+                ({"label": "Transfer", "path": f"/payments/transfer?from={f['spare_account']}&to={ml['account_id']}&amount={_round_up(gap)}"}
+                 if covered else {"label": "See my spending", "path": f["kpis"]["spending_mtd_path"]}
+                 if realistic else {"label": "See payments", "path": "/payments?tab=pending"}),
+                amount=ml["projected_buffer"]))
 
-    # 2b. Regular incoming payments that are missing this month (e.g. child support).
+    # R6 Regular income that has not arrived this month (e.g. child support).
     for m in f["missing_income"]:
-        alerts.append({
-            "id": f"missing-income-{m['payer']}", "severity": "attention", "topic": "month", "amount": m["usual_amount"],
-            "title": f"No payment from {m['payer']} yet this month",
-            "simple": (f"You usually receive {_fmt_chf(m['usual_amount'])} from {m['payer']} every month. "
-                       f"The last payment came on {_fmt_day(m['last_date'], today)}. It may be worth asking about it."),
-            "detail": m["last_text"], "booking_ids": [m["last_booking_id"]],
-            "action": {"label": "Show last payment", "path": movements_path(ids=m["last_booking_id"])},
-        })
+        alerts.append(_alert(
+            f"missing-income-{m['payer']}", "attention", "month", "actions",
+            f"No payment from {m['payer']} yet this month",
+            f"You usually receive {_fmt_chf(m['usual_amount'])} from {m['payer']} every month; "
+            f"the last payment came on {_fmt_day(m['last_date'], today)}.",
+            f"Ask {m['payer']} about this month's payment.", "5 min",
+            {"label": "Show last payment", "path": movements_path(ids=m["last_booking_id"])},
+            amount=m["usual_amount"], booking_ids=[m["last_booking_id"]], detail=m["last_text"]))
 
-    # 3. Savings goals.
+    # R5 Savings goals on accounts, and the emergency reserve.
+    monthly_step = max(20, _round_up(0.1 * avg_net)) if avg_net > 0 else 20
+    goal_alert = False
     for g in f["goals"]:
         if g["progress"] < 0.5:
-            alerts.append({
-                "id": f"goal-{g['account_id']}", "severity": "attention", "topic": "cushion", "amount": g["current"],
-                "title": f"{g['account_name']}: {_fmt_chf(g['current'])} of {_fmt_chf(g['target'])}",
-                "simple": (f"You're {round(g['progress'] * 100)}% there. At your current pace you'll reach it around "
-                           f"{date.fromisoformat(g['eta_month'] + '-01').strftime('%B %Y')}." if g["eta_month"] else
-                           f"It went down by about {_fmt_chf(-g['monthly_change_6m'])} a month recently. "
-                           "That's okay when it's needed; even small, regular amounts help it grow again."
-                           if g["monthly_change_6m"] < -10 else
-                           "Your safety cushion is still small. Even small, regular amounts help."),
-                "detail": g["label"], "action": {"label": "Open account", "path": g["path"]},
-            })
+            goal_alert = True
+            why = (f"You're {round(g['progress'] * 100)}% there; at your current pace around "
+                   f"{date.fromisoformat(g['eta_month'] + '-01').strftime('%B %Y')}." if g["eta_month"] else
+                   f"It went down by about {_fmt_chf(-g['monthly_change_6m'])} a month recently."
+                   if g["monthly_change_6m"] < -10 else "Your safety cushion is still small.")
+            alerts.append(_alert(
+                f"goal-{g['account_id']}", "attention", "cushion", "goals",
+                f"{g['account_name']}: {_fmt_chf(g['current'])} of {_fmt_chf(g['target'])}", why,
+                f"Set up a standing order of {_fmt_chf(monthly_step)} a month to {g['account_name']}.", "5 min",
+                {"label": "Set up standing order", "path": "/standing-orders"}, amount=g["current"], detail=g["label"]))
         elif g["progress"] >= 1:
-            alerts.append({
-                "id": f"goal-{g['account_id']}", "severity": "good", "topic": "goal", "amount": g["current"],
-                "title": f"Goal reached: {g['label']}",
-                "simple": f"{g['account_name']} holds {_fmt_chf(g['current'])}, more than the {_fmt_chf(g['target'])} you planned.",
-                "detail": g["label"], "action": {"label": "Open account", "path": g["path"]},
-            })
+            alerts.append(_alert(
+                f"goal-{g['account_id']}", "good", "goal", "goals", f"Goal reached: {g['label']}",
+                f"{g['account_name']} holds {_fmt_chf(g['current'])}, more than the {_fmt_chf(g['target'])} you planned.",
+                None, None, {"label": "Open account", "path": g["path"]}, amount=g["current"]))
+    fixed = f.get("fixed_monthly") or 0
+    if not goal_alert and fixed > 0 and f["spare_savings"] < fixed:
+        months_covered = f["spare_savings"] / fixed
+        alerts.append(_alert(
+            "reserve", "attention", "cushion", "actions", "Your reserve is small",
+            f"Your savings cover {months_covered:.1f} months of fixed costs (about {_fmt_chf(fixed)} a month). "
+            "A common target is 3 months.",
+            (f"Set up a standing order of {_fmt_chf(monthly_step)} a month to {spare_name}." if spare_name
+             else "Open a savings account for a reserve."), "5 min",
+            {"label": "Set up standing order" if spare_name else "Accounts", "path": "/standing-orders" if spare_name else "/accounts"},
+            amount=f["spare_savings"]))
 
-    # 4. Instalment contracts: show the end in sight.
+    # R11 Tax bills vs. the tax reserve account.
+    tax = f.get("tax") or {}
+    tax_total = sum(t["amount"] for t in tax.get("due", []))
+    if tax.get("account") and tax_total > tax["account"]["balance"]:
+        missing = tax_total - tax["account"]["balance"]
+        alerts.append(_alert(
+            "tax-reserve", "attention", "month", "actions", "Your tax reserve won't cover the next tax bill",
+            f"{_fmt_chf(tax_total)} in taxes are due within 30 days; {tax['account']['name']} holds {_fmt_chf(tax['account']['balance'])}.",
+            f"Move {_fmt_chf(_round_up(missing))} to {tax['account']['name']}.", "3 min",
+            {"label": "Transfer", "path": f"/payments/transfer?to={tax['account']['account_id']}&amount={_round_up(missing)}"},
+            amount=_r(missing)))
+
+    # R7 A fixed recurring payment got more expensive.
+    for p in f.get("price_increases", []):
+        alerts.append(_alert(
+            f"price-{p['payee']}", "attention", "spending", "upcoming", f"{p['payee']} now costs more",
+            f"{p['payee']} now takes {_fmt_chf(p['new'])} instead of {_fmt_chf(p['old'])}.",
+            "Check the contract, or cancel it if it's no longer worth it.", "5 min",
+            {"label": "Standing orders", "path": "/standing-orders"}, booking_ids=p["booking_ids"]))
+
+    # R12 Instalments: the end in sight; free counselling when money is tight.
+    tight_now = any(a["id"] in ("shortfall-bills", "shortfall-everyday", "reserve") or a["id"].startswith("goal-")
+                    for a in alerts if a["severity"] in ("urgent", "attention"))
     for u in upcoming:
         m = re.search(r"Rate\s+(\d+)\s*/\s*(\d+)", u.get("description") or "")
-        if m:
-            left = int(m.group(2)) - int(m.group(1))
-            alerts.append({
-                "id": f"instalment-{u.get('source_id')}", "severity": "info", "topic": "month",
-                "amount": _r(u["amount_chf"]), "due_date": u["due_date"],
-                "title": f"{u['payee_name']}: {left} instalment{'s' if left != 1 else ''} left after this one",
-                "simple": f"The next instalment of {_fmt_chf(u['amount_chf'])} is on {_fmt_day(u['due_date'], today)}. The end is in sight.",
-                "detail": u.get("description"), "action": {"label": "Show payments", "path": "/payments?tab=pending"},
-            })
-            break
+        if not m:
+            continue
+        left = int(m.group(2)) - int(m.group(1))
+        consumer_credit = categorise({"counterparty_name": u["payee_name"], "booking_text": u.get("description")}) == "Instalments & credit"
+        title = f"{u['payee_name']}: {left} instalment{'s' if left != 1 else ''} left after this one"
+        why = f"The next instalment of {_fmt_chf(u['amount_chf'])} is on {_fmt_day(u['due_date'], today)}. The end is in sight."
+        if consumer_credit and tight_now:
+            alerts.append(_alert(
+                f"instalment-{u.get('source_id')}", "attention", "month", "support", title, why,
+                "Talk to Budgetberatung Schweiz; the advice is free and confidential.", "15 min",
+                {"label": "Free advice", "url": "https://www.budgetberatung.ch"}, amount=_r(u["amount_chf"])))
+        else:
+            alerts.append(_alert(
+                f"instalment-{u.get('source_id')}", "info", "month", "upcoming", title, why, None, None,
+                {"label": "Show payments", "path": "/payments?tab=pending"}, amount=_r(u["amount_chf"])))
+        break
 
-    # 5. Mortgage tranches maturing soon.
+    # R8 Mortgage tranches maturing: 🟡 within 6 months, 🔴 within 60 days, ℹ within 18 months.
     if f["loans"]:
         for t in f["loans"]["tranches"]:
-            months = t["months_to_maturity"]
-            if months <= 18:
-                alerts.append({
-                    "id": f"mortgage-{t['loan_id']}", "severity": "urgent" if months <= 3 else "attention",
-                    "topic": "mortgage", "amount": t["balance"], "due_date": t["maturity_date"],
-                    "title": f"Mortgage tranche ends on {_fmt_day(t['maturity_date'], today)}",
-                    "simple": (f"{t['product']} ({_fmt_chf(t['balance'])} at {t['rate']}%) ends in {months} months. "
-                               "Now is a good time to look at renewal options."),
-                    "detail": f"{t['loan_id']} · {t['property']}",
-                    "action": {"label": "Open mortgage", "path": t["path"]},
-                })
+            days = (_d(t["maturity_date"]) - today).days
+            if t["months_to_maturity"] > 18:
+                continue
+            severity = "urgent" if days <= 60 else "attention" if t["months_to_maturity"] <= 6 else "info"
+            alerts.append(_alert(
+                f"mortgage-{t['loan_id']}", severity, "mortgage", "mortgage",
+                f"Mortgage tranche ends on {_fmt_day(t['maturity_date'], today)}",
+                f"{t['product']} ({_fmt_chf(t['balance'])} at {t['rate']}%) ends in {t['months_to_maturity']} months.",
+                "Request a renewal offer from your bank." if severity != "info" else None,
+                "10 min" if severity != "info" else None,
+                {"label": "Open mortgage", "path": t["path"]}, amount=t["balance"], due_date=t["maturity_date"]))
 
-    # 6. Spending clearly above the usual pace this month.
+    # R10 Spending clearly above the usual pace this month.
     k = f["kpis"]
     if k["spending_mtd_baseline"] > 0 and k["spending_mtd"] > 1.25 * k["spending_mtd_baseline"] \
             and k["spending_mtd"] - k["spending_mtd_baseline"] > 200:
         diff = k["spending_mtd"] - k["spending_mtd_baseline"]
-        alerts.append({
-            "id": "spending-pace", "severity": "attention", "topic": "spending", "amount": _r(diff),
-            "title": f"You spent {_fmt_chf(diff)} more than usual this month",
-            "simple": (f"So far this month: {_fmt_chf(k['spending_mtd'])}. "
-                       f"By this day you usually spend about {_fmt_chf(k['spending_mtd_baseline'])}."),
-            "detail": "Compared with the same days of the last three months.",
-            "action": {"label": "Show this month's payments", "path": k["spending_mtd_path"]},
-        })
+        alerts.append(_alert(
+            "spending-pace", "attention", "spending", "spending", f"You spent {_fmt_chf(diff)} more than usual this month",
+            f"So far this month: {_fmt_chf(k['spending_mtd'])}. By this day you usually spend about {_fmt_chf(k['spending_mtd_baseline'])}.",
+            "Look at your 3 biggest categories this month.", "2 min",
+            {"label": "This month's payments", "path": k["spending_mtd_path"]}, amount=_r(diff)))
 
-    # 7. Large bills in the next 14 days (only if not already covered by a shortfall alert).
+    # R9 Concentration in a single (non-diversified) security. Information, never a buy/sell recommendation.
+    conc = f.get("concentration")
+    if conc:
+        for p in conc["single_issuer"]:
+            if p["share_of_investable"] > 0.20:
+                alerts.append(_alert(
+                    f"concentration-{p['name']}", "attention", "invest", "allocation",
+                    f"{p['name']} is {round(p['share_of_investable'] * 100)}% of your investable money",
+                    "A large share in a single company means its ups and downs hit you directly.",
+                    "Compare this with your own plan for your investments.", "5 min",
+                    {"label": "Open allocation", "path": "/portfolio?tab=allocation"}, amount=p["value"]))
+
+    # Large bills soon (only if no shortfall alert covers it) — a note, not an alarm.
     soon = [u for u in f["upcoming_30"] if _d(u["due_date"]) <= today + timedelta(days=14) and not u["to_own_account"]]
     soon_total = sum(u["amount"] for u in soon)
     if soon and not any(a["id"].startswith("shortfall") for a in alerts) and soon_total > 0.5 * ml["balance"] > 0:
-        alerts.append({
-            "id": "bills-soon", "severity": "info", "topic": "month", "amount": _r(soon_total),
-            "title": f"{_fmt_chf(soon_total)} in bills in the next two weeks",
-            "simple": f"{len(soon)} payments are due. Your balance covers them.",
-            "detail": ", ".join(u["payee"] for u in soon[:4]),
-            "action": {"label": "See upcoming payments", "path": "/payments?tab=pending"},
-        })
+        alerts.append(_alert(
+            "bills-soon", "info", "month", "upcoming", f"{_fmt_chf(soon_total)} in bills in the next two weeks",
+            f"{len(soon)} payments are due. Your balance covers them.", None, None,
+            {"label": "See upcoming payments", "path": "/payments?tab=pending"}, amount=_r(soon_total)))
 
-    # 8. Reassurance: salary arrived, money lasts.
+    # R13 Reassurance.
     p = f["payday"]
     if p and (today - _d(p["last_date"])).days <= 7:
-        alerts.append({
-            "id": "salary-in", "severity": "good", "topic": "month", "amount": p["last_amount"],
-            "title": f"Salary received: {_fmt_chf(p['last_amount'])}",
-            "simple": f"Your salary from {p['employer']} arrived on {_fmt_day(p['last_date'], today)}.",
-            "detail": p["last_booking_id"], "booking_ids": [p["last_booking_id"]],
-            "action": {"label": "Show booking", "path": movements_path(ids=p["last_booking_id"])},
-        })
+        alerts.append(_alert(
+            "salary-in", "good", "month", "money_left", f"Salary received: {_fmt_chf(p['last_amount'])}",
+            f"Your salary from {p['employer']} arrived on {_fmt_day(p['last_date'], today)}.", None, None,
+            {"label": "Show booking", "path": movements_path(ids=p["last_booking_id"])},
+            amount=p["last_amount"], booking_ids=[p["last_booking_id"]]))
     if p and ml["projected_buffer"] >= 0 and ml["after_bills"] >= 0:
-        alerts.append({
-            "id": "money-lasts", "severity": "good", "topic": "month", "amount": ml["after_bills"],
-            "title": "Your bills until payday are covered",
-            "simple": f"After all scheduled bills, {_fmt_chf(ml['after_bills'])} remain until {_fmt_day(ml['until'], today)}.",
-            "detail": "Balance − scheduled payments before the next salary.",
-            "action": {"label": "See upcoming payments", "path": "/payments?tab=pending"},
-        })
+        alerts.append(_alert(
+            "money-lasts", "good", "month", "money_left", "Your bills until payday are covered",
+            f"After all scheduled bills, {_fmt_chf(ml['after_bills'])} remain until {_fmt_day(ml['until'], today)}.",
+            None, None, {"label": "See upcoming payments", "path": "/payments?tab=pending"}, amount=ml["after_bills"]))
     return alerts
+
+
+def target_alerts(facts: dict, target: dict | None) -> list[dict]:
+    """R9b: allocation vs. the customer's OWN target (only if they set one). Information, not advice."""
+    pf = facts.get("portfolio")
+    if not pf or not target:
+        return []
+    out = []
+    for row in pf["allocation"].get("asset_class") or []:
+        if row["label"] not in target:
+            continue
+        actual, wanted = row["weight_pct"] / 100, float(target[row["label"]])
+        if abs(actual - wanted) > 0.10:
+            out.append(_alert(
+                f"target-{row['label']}", "attention", "invest", "allocation",
+                f"{ASSET_CLASS_EN.get(row['label'], row['label'])}: {round(actual * 100)}% instead of your target {round(wanted * 100)}%",
+                f"Your investments are {round(abs(actual - wanted) * 100)} percentage points "
+                f"{'above' if actual > wanted else 'below'} the target you set.",
+                "Compare this with your plan and decide whether it still fits.", "5 min",
+                {"label": "Open allocation", "path": "/portfolio?tab=allocation"}, amount=row["value_chf"]))
+    return out
 
 
 # --- A personal goal the customer set in the TrustRoom (e.g. "a sports car") -----------------------

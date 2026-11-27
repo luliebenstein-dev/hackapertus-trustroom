@@ -50,7 +50,12 @@ MODULES: dict[str, Module] = {
     "support": Module("Free help nearby", ("month",), base=14, max_detail=0.7,
                       requires=lambda f: f["flags"]["tight_budget"],
                       data_reason="Shown because money is tight at times"),
+    "fees": Module("Fees", ("invest", "spending"), base=12, min_detail=0.6,
+                   requires=lambda f: any(x["total"] > 0 for x in f.get("fees") or []),
+                   data_reason="Bank and trading fees from your bookings"),
 }
+# Safety floor (spec §5): these are never hidden, and a hidden module comes back while it has an open alert.
+ALWAYS_VISIBLE = {"status", "actions"}
 
 VISIBLE = {"simple": 4, "balanced": 12, "detailed": 99}
 WIDE = {"detailed": {"cashflow", "networth", "yearly", "performance", "spending", "allocation", "dream"},
@@ -60,16 +65,16 @@ WIDE = {"detailed": {"cashflow", "networth", "yearly", "performance", "spending"
 SECTION = {"actions": "overview", "kpis": "overview", "money_left": "overview", "upcoming": "overview",
            "goals": "overview", "support": "overview", "dream": "goal", "spending": "spending",
            "cashflow": "spending", "networth": "wealth", "yearly": "wealth", "performance": "wealth",
-           "allocation": "wealth", "mortgage": "wealth"}
+           "allocation": "wealth", "mortgage": "wealth", "fees": "spending"}
 SECTION_LABEL = {"overview": "Overview", "goal": "My goal", "spending": "Spending", "wealth": "Wealth"}
 # Width on a 12-column grid, per view. Rows are planned so cards fill them without gaps.
 SIZE = {
     "balanced": {"actions": 6, "kpis": 6, "money_left": 6, "upcoming": 6, "goals": 6, "support": 6, "dream": 12,
                  "spending": 6, "cashflow": 6, "networth": 12, "yearly": 6, "performance": 6, "allocation": 6,
-                 "mortgage": 12},
+                 "mortgage": 12, "fees": 6},
     "detailed": {"actions": 4, "kpis": 4, "money_left": 4, "upcoming": 6, "goals": 6, "support": 6, "dream": 12,
-                 "spending": 12, "cashflow": 12, "networth": 8, "allocation": 4, "performance": 6, "yearly": 6,
-                 "mortgage": 12},
+                 "spending": 12, "cashflow": 8, "fees": 4, "networth": 8, "allocation": 4, "performance": 6,
+                 "yearly": 6, "mortgage": 12},
     "simple": {},
 }
 
@@ -83,7 +88,11 @@ def build_layout(profile: dict, facts: dict) -> dict:
     detail = profile.get("detail", 0.5)
     mode = mode_of(detail)
     focus = set(profile.get("focus") or [])
-    hidden = set(profile.get("hidden") or [])
+    open_alerts = [a for a in facts["alerts"] if a["severity"] in ("urgent", "attention")]
+    protected = ALWAYS_VISIBLE | {a.get("module") for a in open_alerts}
+    hidden = set(profile.get("hidden") or []) - protected  # critical information can't be adapted away
+    # Usage only reorders with consent and an unlocked view.
+    learns = bool((profile.get("consent") or {}).get("behavioural_profiling", {}).get("granted"))         and not (profile.get("ui") or {}).get("view_locked")
 
     candidates, unavailable = [], []
     for module_id, m in MODULES.items():
@@ -101,7 +110,7 @@ def build_layout(profile: dict, facts: dict) -> dict:
         s = m.base + (25 if focus & set(m.topics) else 0)
         if module_id == "actions" and facts["status"] == "urgent":
             s += 50
-        if with_learning:
+        if with_learning and learns:
             s += 40 * engagement_norm(profile, module_id)
         return s
 
@@ -112,9 +121,11 @@ def build_layout(profile: dict, facts: dict) -> dict:
     for rank, module_id in enumerate(ordered):
         m = MODULES[module_id]
         moved_up = baseline.index(module_id) - rank
-        learned = engagement_norm(profile, module_id)
+        learned = engagement_norm(profile, module_id) if learns else 0.0
         if module_id == "status":
             reason = None
+        elif module_id in protected - ALWAYS_VISIBLE and module_id in set(profile.get("hidden") or []):
+            reason = "Shown again: something here needs your attention"
         elif moved_up >= 2 and learned > 0.3:
             reason = "Moved up: you look at this often"
         elif focus & set(m.topics):
@@ -127,7 +138,8 @@ def build_layout(profile: dict, facts: dict) -> dict:
         title = facts["dream"]["name"] if module_id == "dream" else m.title
         modules.append({"id": module_id, "title": title, "reason": reason,
                         "wide": module_id in WIDE[mode], "learned": round(learned, 2),
-                        "section": SECTION.get(module_id, "top"), "size": SIZE[mode].get(module_id, 12)})
+                        "section": SECTION.get(module_id, "top"), "size": SIZE[mode].get(module_id, 12),
+                        "protected": module_id in protected})
 
     visible = [x for x in modules if x["id"] not in hidden]
     added = set(profile.get("added") or [])

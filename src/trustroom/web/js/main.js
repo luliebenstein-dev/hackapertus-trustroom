@@ -23,7 +23,7 @@ const params = new URLSearchParams(location.search);
 let context = null;
 let room = null; // { profile, layout, standard_layout, facts, suggested, chat_suggestions, llm }
 let narrative = null;
-let settingsOpen = false;
+let settingsOpen = params.get("settings") === "1";
 // ?tab=chat|memory and ?section=goal|spending|wealth open a tab or section directly (demos, links).
 let tab = ["chat", "memory"].includes(params.get("tab")) ? params.get("tab") : "room"; // "room" | "chat" | "memory"
 let section = params.get("section") || "overview";
@@ -31,8 +31,7 @@ let standard = false; // showing the standard (non-personal) view
 let chatEl = null; // kept across renders so the conversation stays
 
 const TOPICS = { month: "Getting through the month", cushion: "Building a safety cushion", goal: "Saving for something special", spending: "Understanding where my money goes", invest: "My investments", mortgage: "My mortgage and home" };
-// Complexity: the one style choice. The wording follows it (simple = calm, balanced = factual, detailed = precise).
-const VIEWS = [["calm", "simple", "Simple"], ["overview", "balanced", "Balanced"], ["deep", "detailed", "Detailed"]];
+// No separate tone setting: the wording follows the answers about knowledge and losses (app/profile.py, tone_of).
 const SIMPLE_BUILT_IN = new Set(["status", "actions", "money_left", "upcoming", "support"]); // part of the simple page itself
 
 document.body.classList.add(`frame-${params.get("mode") || "fullpage"}`);
@@ -113,8 +112,9 @@ async function loadNarrative() {
 function moduleCtx() {
   const layout = standard ? room.standard_layout : room.layout;
   return {
-    facts: room.facts, mode: layout.mode, tone: standard ? "factual" : room.layout.tone, narrative,
+    facts: room.facts, mode: layout.mode, tone: standard ? "factual" : room.layout.tone, narrative, profile: room.profile,
     nav: navigate, track: standard ? () => {} : (kind, extra) => track(kind, extra),
+    patch: (changes, message) => refreshLayout(api.patch(changes), message),
   };
 }
 
@@ -140,6 +140,7 @@ function render() {
   const f = room.facts;
   const layout = standard ? room.standard_layout : room.layout;
   document.body.dataset.mode = tab === "room" ? layout.mode : tab;
+  document.body.classList.toggle("large-text", Boolean(room.profile.ui?.large_text));
 
   const tabButton = (id, label, ic) => h("button", { class: `tab ${tab === id ? "on" : ""}`, role: "tab", "aria-selected": tab === id ? "true" : "false",
     onclick: () => { if (tab !== id) { tab = id; settingsOpen = false; render(); } } }, iconEl(ic, 16), h("span", { class: "label" }, label));
@@ -175,12 +176,13 @@ function render() {
     content = sectionedRoom(layout);
   }
 
+  const feedbackBar = tab === "room" && !standard ? renderFeedback() : null;
   const foot = tab !== "room" ? null : h("footer", { class: "room-foot muted small" },
     iconEl("shield", 14),
     ` Calculated from your ${f.booking_count.toLocaleString("de-CH")} bookings and accounts, as of ${f.today}. Your TrustRoom profile stays inside the bank.`,
     !isEmbedded ? h("button", { class: "link", onclick: logoutStandalone }, " Switch customer") : null);
 
-  root.replaceChildren(h("div", { class: `room room-${tab}` }, header, ...content.filter(Boolean), foot), settingsOpen ? renderSettings() : "");
+  root.replaceChildren(h("div", { class: `room room-${tab}` }, header, ...content.filter(Boolean), feedbackBar, foot), settingsOpen ? renderSettings() : "");
   if (tab === "room" && !standard) observe([...root.querySelectorAll(".room [data-module]")]);
   else observe([]);
 }
@@ -226,7 +228,7 @@ function card(m, { personal }) {
       personal && m.reason ? h("span", { class: `reason ${learned ? "learned" : ""}`, title: m.reason }, learned ? iconEl("sparkle", 12) : null, m.reason) : h("span", { class: "reason" }),
       h("div", { class: "module-tools" },
         res.widget ? h("button", { class: "icon-btn small", title: "Add to my e-banking dashboard", "aria-label": "Add to dashboard", html: icon("pin", 15), onclick: () => pin(m, res) }) : null,
-        personal ? h("button", { class: "icon-btn small", title: "Hide this", "aria-label": "Hide", html: icon("hide", 15), onclick: () => hide(m) }) : null)),
+        personal && !m.protected ? h("button", { class: "icon-btn small", title: "Hide this", "aria-label": "Hide", html: icon("hide", 15), onclick: () => hide(m) }) : null)),
     h("div", { class: "module-body" }, res.body),
     res.trace?.path ? h("button", { class: "trace", onclick: () => { if (personal) track("trace", { module: m.id }); navigate(res.trace.path); } }, iconEl("list", 14), res.trace.label) : null);
 }
@@ -275,7 +277,26 @@ function applyLayoutUpdate(result) {
 
 async function decide(s, accept) {
   await flush();
-  refreshLayout(api.decide(s.id, accept), accept ? "Done. You can change it back in the settings." : "Okay, I won't ask again.");
+  if (s.id === "review" && accept) {
+    await api.decide(s.id, true);
+    startOnboarding(root, room, room.facts.customer.first_name, onboarded);
+    return;
+  }
+  refreshLayout(api.decide(s.id, accept), accept ? "Done. You can change it back in the settings." : "Okay, I won't ask again for a while.");
+}
+
+/** Explicit feedback, the strongest signal: moves the view one step at once (and is logged). */
+function renderFeedback() {
+  if (room.profile.ui?.view_locked) {
+    return h("div", { class: "feedback-bar muted small" }, iconEl("lock", 14), " Your view is locked. ",
+      h("button", { class: "link", onclick: () => refreshLayout(api.patch({ view_locked: false }), "View unlocked") }, "Unlock"));
+  }
+  const send = (direction, message) => refreshLayout(api.patch({ feedback: direction }), message);
+  return h("div", { class: "feedback-bar" },
+    h("span", { class: "muted small" }, "Is this view right for you?"),
+    h("button", { class: "chip small-chip", onclick: () => send("less", "Okay, a calmer view") }, "Too much"),
+    h("button", { class: "chip small-chip", onclick: () => toast("Thanks! Nothing changes.") }, "Just right"),
+    h("button", { class: "chip small-chip", onclick: () => send("more", "Okay, more detail") }, "Too little"));
 }
 
 function hide(m) {
@@ -332,15 +353,91 @@ function goalEditor() {
       current ? h("button", { class: "btn btn-ghost btn-small", onclick: () => refreshLayout(api.patch({ remove_goal: true }), "Goal removed") }, "Remove goal") : null));
 }
 
+const SOURCE_LABEL = { stated: "your answer", inferred: "learned", data: "from your data", default: "not set yet" };
+const STEPS = {
+  depth: [["Calm", 0.1], ["Overview", 0.5], ["All details", 0.9]],
+  literacy: [["Simple words", 0.15], ["Basics", 0.5], ["Proper terms", 0.9]],
+  time_budget: [["Little", 0.1], ["Some", 0.4], ["Lots", 0.85]],
+  loss_sensitivity: [["Show all", 0.15], ["Calmly", 0.45], ["Gently", 0.85]],
+};
+
+async function downloadExport() {
+  try {
+    const data = await api.exportProfile();
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const a = h("a", { href: url, download: `trustroom-profile-${room.profile.customer_id}.json` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast("Your profile was downloaded");
+  } catch (error) {
+    toast(`Export failed: ${error.message}`);
+  }
+}
+
+async function deleteEverything() {
+  if (!window.confirm("Delete your TrustRoom profile, memories and everything it learned? Your bank data is not affected. This cannot be undone.")) return;
+  try {
+    const result = await api.deleteProfile();
+    room = result;
+    narrative = null;
+    settingsOpen = false;
+    toast("Deleted. You can set up your TrustRoom again.");
+    startOnboarding(root, room, room.facts.customer.first_name, onboarded);
+  } catch (error) {
+    toast(`Delete failed: ${error.message}`);
+  }
+}
+
+/** "Why does my view look like this?": every dimension with its value, source, confidence and reasons. */
+function whyPanel() {
+  const p = room.profile, dims = p.dimensions || {};
+  const level = p.detail;
+  const row = (name) => {
+    const d = dims[name];
+    if (!d) return null;
+    const steps = STEPS[name];
+    return h("div", { class: "dim" },
+      h("div", { class: "dim-head" },
+        h("b", {}, d.label),
+        h("span", { class: `dim-src src-${d.source}` }, SOURCE_LABEL[d.source] || d.source),
+        h("span", { class: "muted small" }, `confidence ${Math.round(d.confidence * 100)}%`)),
+      h("div", { class: "dim-bar" }, h("div", { style: { width: `${Math.round(d.value * 100)}%` } }),
+        d.inferred_value !== null && d.inferred_value !== undefined && d.source === "stated"
+          ? h("span", { class: "dim-learned", style: { left: `${Math.round(d.inferred_value * 100)}%` }, title: "What your usage suggests" }) : null),
+      d.reasons?.length ? h("div", { class: "muted small" }, "Recently: ", d.reasons.join(" · ")) : null,
+      h("div", { class: "dim-actions" },
+        steps ? h("div", { class: "seg small-seg" }, steps.map(([label, value]) =>
+          h("button", { class: Math.abs(d.value - value) < 0.13 ? "on" : "", onclick: () => refreshLayout(api.patch({ dimensions: { [name]: value } }), "Saved") }, label))) : null,
+        d.source === "inferred" || (d.inferred_value !== null && d.inferred_value !== undefined)
+          ? h("button", { class: "link small", onclick: () => refreshLayout(api.patch({ reset_dimension: name }), "Back to your answer") }, "Reset to my answer") : null,
+        name !== "complexity" ? h("button", { class: "link small", onclick: () => refreshLayout(api.patch({ lock: { [name]: !d.locked } }), d.locked ? "Unlocked" : "Locked") },
+          iconEl("lock", 12), d.locked ? " Unlock" : " Lock") : null));
+  };
+  return h("div", { class: "why" },
+    h("p", { class: "small" }, "Your view is ", h("b", {}, room.layout.mode), ` (level ${Math.round(level * 100)}%: 60% detail + 25% time + 15% knowledge). `,
+      "Your answers always win; what your usage suggests is only ever offered, never applied silently."),
+    ["depth", "time_budget", "literacy", "loss_sensitivity", "notification_tolerance", "complexity"].map(row));
+}
+
 function renderSettings() {
   const p = room.profile, L = room.layout;
+  const consent = Boolean(p.consent?.behavioural_profiling?.granted);
   const section_ = (title, ...content) => h("section", {}, h("h4", {}, title), ...content);
+  const toggle = (label, on, onChange, hint) => h("label", { class: "toggle" },
+    h("input", { type: "checkbox", checked: on ? true : null, onchange: (e) => onChange(e.target.checked) }),
+    h("span", {}, h("b", {}, label), hint ? h("span", { class: "muted small" }, ` ${hint}`) : null));
   return h("aside", { class: "settings", role: "dialog", "aria-label": "Personalise" },
     h("div", { class: "settings-head" }, h("h3", {}, "Personalise your TrustRoom"), h("button", { class: "icon-btn", "aria-label": "Close", html: icon("close", 20), onclick: toggleSettings })),
-    section_("Complexity",
-      h("div", { class: "seg wide-seg" }, VIEWS.map(([id, mode, label]) =>
-        h("button", { class: mode === L.mode ? "on" : "", "aria-pressed": mode === L.mode ? "true" : "false", onclick: () => { narrative = null; refreshLayout(api.patch({ view: id })).then(loadNarrative); } }, label))),
-      h("p", { class: "muted small" }, "Simple: calm and short. Balanced: key numbers. Detailed: all charts and finance terms.")),
+    section_("Why does my view look like this?", whyPanel()),
+    section_("Your controls",
+      toggle("Lock my view", p.ui?.view_locked, (v) => refreshLayout(api.patch({ view_locked: v }), v ? "View locked" : "View unlocked"), "Nothing changes by itself."),
+      toggle("Large text", p.ui?.large_text, (v) => refreshLayout(api.patch({ large_text: v }))),
+      h("div", { class: "setting-row" }, h("span", { class: "small" }, "Get in touch"),
+        h("div", { class: "seg small-seg" }, [["on_demand", "Only when needed"], ["weekly", "Weekly"], ["daily", "On changes"]].map(([id, label]) =>
+          h("button", { class: p.checkin?.rhythm === id ? "on" : "", onclick: () => refreshLayout(api.patch({ rhythm: id }), "Saved") }, label)))),
+      h("button", { class: "btn btn-ghost btn-small", onclick: () => { settingsOpen = false; standard = true; section = "overview"; render(); } }, iconEl("grid", 14), "Show the standard view")),
     section_("Topics that come first",
       h("div", { class: "chips" }, Object.entries(TOPICS).map(([id, label]) =>
         h("button", { class: `chip ${p.focus.includes(id) ? "on" : ""}`, onclick: () => refreshLayout(api.patch({ focus: p.focus.includes(id) ? p.focus.filter((x) => x !== id) : [...p.focus, id] })) },
@@ -348,9 +445,15 @@ function renderSettings() {
     section_(p.goal ? `Your goal: ${p.goal.name}` : "Something you're saving for?", goalEditor()),
     L.hidden.length ? section_("Hidden",
       h("div", { class: "chips" }, L.hidden.map((m) => h("button", { class: "chip", onclick: () => { track("unhide", { module: m.id }); flush().then(() => refreshLayout(api.room())); } }, iconEl("plus", 14), m.title)))) : null,
-    section_("What your TrustRoom changed",
+    section_("What changed, and why",
       p.log.length ? h("ul", { class: "log" }, p.log.slice(0, 8).map((e) => h("li", {}, h("span", { class: `log-kind ${e.kind}` }, e.kind === "learned" ? "learned" : "you"), e.text))) : h("p", { class: "muted small" }, "Nothing yet."),
-      h("p", { class: "muted small" }, "Things you use often move up. Bigger changes are always suggested first. Everything it remembers about you is in the Memory tab.")),
+      h("p", { class: "muted small" }, "Parts you use often move up. Anything that needs your attention can never be hidden. Everything it remembers is in the Memory tab.")),
+    section_("Privacy",
+      toggle("Learn from how I use my TrustRoom", consent, (v) => refreshLayout(api.patch({ consent: v }), v ? "Learning switched on" : "Learning switched off"),
+        consent ? "On. Stays inside the bank." : "Off. Your view only changes when you change it."),
+      h("div", { class: "row-buttons" },
+        h("button", { class: "btn btn-ghost btn-small", onclick: downloadExport }, iconEl("download", 14), "Export my profile"),
+        h("button", { class: "btn btn-ghost btn-small danger", onclick: deleteEverything }, iconEl("trash", 14), "Delete everything"))),
     section_("Start over",
       h("div", { class: "row-buttons" },
         h("button", { class: "btn btn-ghost", onclick: () => { settingsOpen = false; standard = false; tab = "room"; startOnboarding(root, room, room.facts.customer.first_name, onboarded); } }, "Answer the questions again"),
