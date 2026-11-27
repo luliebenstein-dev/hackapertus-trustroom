@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from .layout import MODULES, build_layout, engagement_norm
-from .profile import TOPICS, log, mode_of, now
+from .profile import TOPICS, log, mode_of, now, tone_of
 
 HALF_LIFE_DAYS = 21
 WEIGHTS = {"expand": 1.0, "trace": 1.5, "pin": 2.0, "toggle": 0.5, "add": 1.5, "compose": 1.0}
@@ -111,6 +111,7 @@ def resolve(profile: dict, suggestion_id: str, accept: bool) -> None:
     if suggestion_id == "more-detail":
         before = mode_of(profile["detail"])
         profile["detail"] = min(profile["detail"] + 0.35, 0.95)
+        profile["tone"] = tone_of(profile)
         profile["counters"]["detail_requests"] = 0
         log(profile, "learned", f"Switched from {before} to {mode_of(profile['detail'])} view, "
                                 "because you often opened the details (you agreed).")

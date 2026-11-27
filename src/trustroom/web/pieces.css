@@ -1,0 +1,49 @@
+/* Pieces from the TrustRoom design system (web/js/pieces/). Every rule is scoped to a pc- class.
+   Colours: the design system tokens (see the top of styles.css); charts: chart-1 … chart-5. */
+.pc-c1 { background: #2e6b66; } .pc-c2 { background: #c98a1b; } .pc-c3 { background: #c8dcda; }
+.pc-c4 { background: #7fb3ae; } .pc-c5 { background: #5c7c9c; }
+.pc-lead { margin: 0 0 10px; font-weight: 500; }
+.pc-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.pc-sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+.pc-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+.pc-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px 0; }
+.pc-table td { padding: 7px 0; border-bottom: 1px solid var(--border); }
+.pc-table th.num, .pc-table td.num { text-align: right; }
+.pc-table tr.total td { border-bottom: 0; font-weight: 700; }
+
+/* Alert box (ActionCard): tinted ground + pill, no coloured side border */
+.pc-alert { border-radius: 16px; padding: 18px; display: grid; gap: 6px; border: 1px solid transparent; }
+.pc-alert p { margin: 0; }
+.pc-alert .pc-alert-title { margin: 2px 0 0; font-size: 17px; line-height: 1.3; }
+.pc-alert.pc-big { padding: 22px; } .pc-alert.pc-big .pc-alert-title { font-size: 20px; }
+.pc-alert.pc-big .btn { min-height: 48px; padding: 0 20px; font-size: 16px; }
+.pc-alert.sev-urgent { background: var(--urgent-bg); border-color: var(--urgent); }
+.pc-alert.sev-attention { background: var(--attention-bg); }
+.pc-alert.sev-info { background: var(--info-bg); }
+.pc-pill { justify-self: start; display: inline-flex; gap: 5px; align-items: center; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: var(--surface); border-radius: 999px; padding: 3px 10px; }
+.sev-urgent .pc-pill { color: var(--urgent); } .sev-attention .pc-pill { color: var(--attention); } .sev-info .pc-pill { color: var(--info); }
+
+/* Goal pace */
+.pc-pace { display: grid; gap: 6px; justify-items: start; }
+.pc-pace-row { width: 100%; display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: baseline; padding: 9px 12px; border-radius: 10px; background: var(--surface-muted); }
+.pc-pace-row.plan { background: var(--primary-soft); }
+.pc-pace-row.target { background: transparent; border: 1px dashed var(--border-strong); }
+.pc-pace-label { font-weight: 600; }
+
+/* Milestones */
+.pc-steps { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pc-steps li { display: grid; gap: 2px; padding: 10px; border-radius: 10px; background: var(--surface-muted); }
+.pc-steps li.done { background: var(--good-bg); } .pc-steps li.done .muted { color: var(--good); }
+.pc-steps li.next { background: var(--primary-soft); outline: 2px solid var(--primary); outline-offset: -2px; }
+.pc-step-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border-strong); display: inline-flex; align-items: center; justify-content: center; }
+.pc-steps li.done .pc-step-dot { background: var(--good); border-color: var(--good); color: #fff; }
+.pc-steps li.next .pc-step-dot { border-color: var(--primary); }
+
+/* Shared pot */
+.pc-shared p { margin: 0 0 8px; }
+.pc-shared-bar { height: 12px; border-radius: 6px; background: var(--border); overflow: hidden; margin-bottom: 6px; }
+.pc-shared-bar span { display: block; height: 100%; background: #c98a1b; }
+
+/* Depot split, wealth mix */
+.pc-split-bar { display: flex; height: 32px; border-radius: 6px; overflow: hidden; background: var(--border); }
+.pc-split-bar span { display: block; height: 100%; }

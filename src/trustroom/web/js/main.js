@@ -31,7 +31,8 @@ let standard = false; // showing the standard (non-personal) view
 let chatEl = null; // kept across renders so the conversation stays
 
 const TOPICS = { month: "Getting through the month", cushion: "Building a safety cushion", goal: "Saving for something special", spending: "Understanding where my money goes", invest: "My investments", mortgage: "My mortgage and home" };
-const TONES = { reassuring: "Calm and simple", factual: "Short and factual", expert: "Precise" };
+// Complexity: the one style choice. The wording follows it (simple = calm, balanced = factual, detailed = precise).
+const VIEWS = [["calm", "simple", "Simple"], ["overview", "balanced", "Balanced"], ["deep", "detailed", "Detailed"]];
 const SIMPLE_BUILT_IN = new Set(["status", "actions", "money_left", "upcoming", "support"]); // part of the simple page itself
 
 document.body.classList.add(`frame-${params.get("mode") || "fullpage"}`);
@@ -336,9 +337,10 @@ function renderSettings() {
   const section_ = (title, ...content) => h("section", {}, h("h4", {}, title), ...content);
   return h("aside", { class: "settings", role: "dialog", "aria-label": "Personalise" },
     h("div", { class: "settings-head" }, h("h3", {}, "Personalise your TrustRoom"), h("button", { class: "icon-btn", "aria-label": "Close", html: icon("close", 20), onclick: toggleSettings })),
-    section_("Tone",
-      h("div", { class: "seg wide-seg" }, Object.entries(TONES).map(([id, label]) =>
-        h("button", { class: id === p.tone ? "on" : "", onclick: () => { narrative = null; refreshLayout(api.patch({ tone: id })).then(loadNarrative); } }, label)))),
+    section_("Complexity",
+      h("div", { class: "seg wide-seg" }, VIEWS.map(([id, mode, label]) =>
+        h("button", { class: mode === L.mode ? "on" : "", "aria-pressed": mode === L.mode ? "true" : "false", onclick: () => { narrative = null; refreshLayout(api.patch({ view: id })).then(loadNarrative); } }, label))),
+      h("p", { class: "muted small" }, "Simple: calm and short. Balanced: key numbers. Detailed: all charts and finance terms.")),
     section_("Topics that come first",
       h("div", { class: "chips" }, Object.entries(TOPICS).map(([id, label]) =>
         h("button", { class: `chip ${p.focus.includes(id) ? "on" : ""}`, onclick: () => refreshLayout(api.patch({ focus: p.focus.includes(id) ? p.focus.filter((x) => x !== id) : [...p.focus, id] })) },

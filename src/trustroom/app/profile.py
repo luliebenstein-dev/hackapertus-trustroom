@@ -58,6 +58,24 @@ def mode_of(detail: float) -> str:
     return "simple" if detail < 0.35 else "balanced" if detail < 0.67 else "detailed"
 
 
+# There is no separate tone choice: the wording follows the complexity the customer picked.
+TONE_BY_MODE = {"simple": "reassuring", "balanced": "factual", "detailed": "expert"}
+
+
+def tone_of(profile: dict) -> str:
+    """The tone for this profile, derived from its complexity (detail level)."""
+    return TONE_BY_MODE[mode_of(float(profile.get("detail", 0.5)))]
+
+
+def set_view(profile: dict, view: str) -> bool:
+    """Set the complexity (calm / overview / deep); returns True when it changed."""
+    if view not in VIEWS or mode_of(profile.get("detail", 0.5)) == mode_of(VIEWS[view]):
+        return False
+    profile["detail"] = VIEWS[view]
+    profile["tone"] = tone_of(profile)
+    return True
+
+
 def suggested_from_data(facts: dict) -> dict:
     """What the accounts suggest, used to preselect onboarding answers (the customer can change everything)."""
     flags = facts["flags"]
@@ -73,8 +91,7 @@ def suggested_from_data(facts: dict) -> dict:
     if len(focus) < 2:
         focus.append("spending")
     view = "calm" if flags["tight_budget"] else "deep" if flags["has_portfolio"] else "overview"
-    tone = "reassuring" if flags["tight_budget"] else "expert" if flags["has_portfolio"] else "factual"
-    return {"view": view, "focus": focus[:3], "tone": tone}
+    return {"view": view, "focus": focus[:3], "tone": TONE_BY_MODE[mode_of(VIEWS[view])]}
 
 
 def new_profile(customer_id: str) -> dict:
@@ -91,18 +108,15 @@ def apply_answers(profile: dict, answers: dict, interpretation: dict | None, acc
     view = answers.get("view") if answers.get("view") in VIEWS else "overview"
     detail = VIEWS[view]
     focus = [t for t in answers.get("focus") or [] if t in TOPICS]
-    tone = answers.get("tone") if answers.get("tone") in TONES else "factual"
 
     if interpretation:
         shift = {"simpler": -0.2, "more": 0.2}.get(interpretation.get("detail") or "", 0.0)
         detail = min(max(detail + shift, 0.05), 0.95)
         focus += [t for t in interpretation.get("focus") or [] if t in TOPICS and t not in focus]
-        if interpretation.get("tone") in TONES:
-            tone = interpretation["tone"]
 
     goal = clean_goal(answers.get("goal"), set(account_ids)) if "goal" in focus else None
     profile.update({
-        "onboarded": True, "answers": answers, "detail": detail, "focus": focus[:4], "tone": tone, "goal": goal,
+        "onboarded": True, "answers": answers, "detail": detail, "focus": focus[:4], "tone": TONE_BY_MODE[mode_of(detail)], "goal": goal,
         "note": (interpretation or {}).get("summary"), "updated": now(),
     })
     log(profile, "you", f"You set up your TrustRoom: {mode_of(detail)} view, "

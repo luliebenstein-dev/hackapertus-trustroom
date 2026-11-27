@@ -13,6 +13,7 @@ import json
 import re
 
 from . import llm, memory
+from .profile import tone_of
 from .insights import _fmt_chf, _fmt_day, _d
 
 INTENTS: list[tuple[str, tuple[str, ...]]] = [
@@ -198,7 +199,7 @@ async def answer(messages: list[dict], f: dict, profile: dict) -> dict:
                 "links": [], "source": "facts", "intent": None, "suggestions": suggestions(f, profile)}
 
     context = json.dumps(_context(f), ensure_ascii=False)
-    tone = llm.TONE_GUIDE.get(profile.get("tone", "factual"), llm.TONE_GUIDE["factual"])
+    tone = llm.TONE_GUIDE[tone_of(profile)]
     system = (
         "You are the chat in the customer's TrustRoom, a private space inside their e-banking. "
         f"Style: {tone} Keep answers short (at most 4 sentences or a short list). "

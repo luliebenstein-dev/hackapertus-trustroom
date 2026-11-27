@@ -14,11 +14,6 @@ const TOPICS = [
   ["month", "Getting through the month"], ["cushion", "Building a safety cushion"], ["goal", "Saving for something special"],
   ["spending", "Understanding where my money goes"], ["invest", "My investments"], ["mortgage", "My mortgage and home"],
 ];
-const TONES = [
-  ["reassuring", "Calm and simple", "Short sentences, no jargon."],
-  ["factual", "Short and factual", "Plain facts, key numbers first."],
-  ["expert", "Precise", "Finance terms are fine."],
-];
 const GOAL_KINDS = [["car", "A car", "New car"], ["trip", "A trip", "Big trip"], ["home", "A home", "Own home"], ["other", "Something else", ""]];
 
 export function startOnboarding(root, room, firstName, onDone) {
@@ -28,7 +23,7 @@ export function startOnboarding(root, room, firstName, onDone) {
   const bestSavings = [...accounts].filter((a) => a.type === "savings").sort((a, b) => b.balance - a.balance)[0];
   const prevGoal = room.profile.goal;
   const answers = {
-    view: prev.view || s.view, focus: [...(prev.focus || s.focus)], tone: prev.tone || s.tone, free_text: prev.free_text || "",
+    view: prev.view || s.view, focus: [...(prev.focus || s.focus)], free_text: prev.free_text || "",
     goal: prevGoal ? { ...prevGoal, target_date: prevGoal.target_date || "" }
       : { kind: null, name: "", target: "", target_date: "", account_id: bestSavings?.account_id || "" },
   };
@@ -76,12 +71,6 @@ export function startOnboarding(root, room, firstName, onDone) {
         field("Name", name), field("Amount (CHF)", target), field("By when? (optional)", date), field("Saved on", account)) : null);
   };
 
-  const toneStep = () => h("div", {},
-    h("h2", {}, "How should your TrustRoom talk to you?"),
-    h("div", { class: "choices" }, TONES.map(([id, title, text]) =>
-      h("button", { class: `choice ${answers.tone === id ? "on" : ""}`, onclick: () => { answers.tone = id; render(); } },
-        h("span", { class: "choice-text" }, h("b", {}, title), h("span", { class: "muted small" }, text), tag(s.tone === id))))));
-
   const noteStep = () => {
     const ta = h("textarea", { rows: 3, placeholder: "e.g. “Numbers stress me out, just tell me what to do”", oninput: (e) => { answers.free_text = e.target.value; } });
     ta.value = answers.free_text;
@@ -91,7 +80,7 @@ export function startOnboarding(root, room, firstName, onDone) {
       ta);
   };
 
-  const steps = () => [viewStep, topicStep, ...(answers.focus.includes("goal") ? [goalStep] : []), toneStep, noteStep];
+  const steps = () => [viewStep, topicStep, ...(answers.focus.includes("goal") ? [goalStep] : []), noteStep];
 
   let nextBtn = null;
   function canGo() {
@@ -125,7 +114,7 @@ export function startOnboarding(root, room, firstName, onDone) {
     const tick = (i) => list.children[i]?.classList.add("done");
     const timers = [setTimeout(() => tick(0), 500), setTimeout(() => tick(1), 1100)];
     const g = answers.goal;
-    const payload = { view: answers.view, focus: answers.focus, tone: answers.tone, free_text: answers.free_text,
+    const payload = { view: answers.view, focus: answers.focus, free_text: answers.free_text,
       goal: answers.focus.includes("goal") && g.kind ? { ...g, target: Number(g.target), target_date: g.target_date || null, account_id: g.account_id || null } : null };
     try {
       const [result] = await Promise.all([api.onboarding(payload), new Promise((r) => setTimeout(r, 1700))]);

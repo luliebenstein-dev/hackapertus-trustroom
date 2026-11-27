@@ -116,7 +116,7 @@ async def onboarding(body: Onboarding, authorization: str | None = Header(None))
 
 
 class ProfilePatch(BaseModel):
-    tone: str | None = None
+    view: str | None = None  # complexity: "calm" (simple), "overview" (balanced) or "deep" (detailed)
     focus: list[str] | None = None
     hidden: list[str] | None = None
     add: str | None = None
@@ -127,9 +127,8 @@ class ProfilePatch(BaseModel):
 @app.patch("/api/profile")
 async def patch_profile(body: ProfilePatch, authorization: str | None = Header(None)) -> dict:
     profile, facts = await _room(_token(authorization))
-    if body.tone in profiles.TONES and body.tone != profile["tone"]:
-        profile["tone"] = body.tone
-        profiles.log(profile, "you", f"You chose a {body.tone} tone.")
+    if body.view and profiles.set_view(profile, body.view):
+        profiles.log(profile, "you", f"You chose the {profiles.mode_of(profile['detail'])} view.")
     if body.focus is not None:
         profile["focus"] = [t for t in body.focus if t in profiles.TOPICS][:4]
         profiles.log(profile, "you", "You changed your topics: "
@@ -203,7 +202,7 @@ async def reset(body: Reset, authorization: str | None = Header(None)) -> dict:
 @app.get("/api/narrative")
 async def narrative(authorization: str | None = Header(None)) -> dict:
     profile, facts = await _room(_token(authorization))
-    tone = profile.get("tone", "factual")
+    tone = profiles.tone_of(profile)
     key = (facts["customer"]["id"], facts["status"], tone, tuple(a["id"] for a in facts["alerts"]))
     if key not in _narrative_cache:
         _narrative_cache[key] = await llm.narrate(facts, tone)
@@ -232,7 +231,7 @@ async def compose_endpoint(body: Compose, authorization: str | None = Header(Non
     if not (body.ai and llm.ENABLED):
         return composer.public(base)
     key = (facts["customer"]["id"], facts["today"], facts["status"], json.dumps(composer.public(base), sort_keys=True, ensure_ascii=False),
-           profile.get("tone"), json.dumps(composer.clean_designs(body.designs), sort_keys=True))
+           profiles.tone_of(profile), json.dumps(composer.clean_designs(body.designs), sort_keys=True))
     if key not in _compose_cache:
         if len(_compose_cache) > 500:
             _compose_cache.clear()
