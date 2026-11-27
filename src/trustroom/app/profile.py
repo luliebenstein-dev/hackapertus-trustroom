@@ -7,6 +7,7 @@ used for anything except arranging this customer's own TrustRoom.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import tempfile
@@ -24,6 +25,28 @@ TOPICS = {
     "mortgage": "My mortgage and home",
 }
 VIEWS = {"calm": 0.12, "overview": 0.5, "deep": 0.88}
+GOAL_KINDS = ("car", "trip", "home", "other")
+STANDARD = {"detail": 0.5, "tone": "factual", "focus": []}  # the same view for every customer
+
+
+def clean_goal(goal: dict | None, account_ids: set[str]) -> dict | None:
+    """Validate a goal the customer entered; None removes it."""
+    if not goal:
+        return None
+    try:
+        target = float(goal.get("target") or 0)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(target) or target <= 0:  # "nan"/"inf" would break the JSON response
+        return None
+    date_ok = isinstance(goal.get("target_date"), str) and re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", goal["target_date"])
+    return {
+        "name": str(goal.get("name") or "My goal").strip()[:60] or "My goal",
+        "kind": goal.get("kind") if goal.get("kind") in GOAL_KINDS else "other",
+        "target": round(min(target, 10_000_000), 2),
+        "target_date": goal["target_date"] if date_ok else None,
+        "account_id": goal.get("account_id") if goal.get("account_id") in account_ids else None,
+    }
 TONES = ("reassuring", "factual", "expert")
 
 
@@ -57,13 +80,13 @@ def suggested_from_data(facts: dict) -> dict:
 def new_profile(customer_id: str) -> dict:
     return {
         "customer_id": customer_id, "version": 1, "onboarded": False, "created": now(), "updated": now(),
-        "answers": {}, "detail": 0.5, "tone": "factual", "focus": [], "hidden": [], "added": [],
+        "answers": {}, "detail": 0.5, "tone": "factual", "focus": [], "hidden": [], "added": [], "goal": None,
         "engagement": {}, "counters": {"detail_requests": 0, "sessions": 0}, "ignored": {},
         "last_session": None, "last_visible": [], "dismissed": [], "log": [], "note": None,
     }
 
 
-def apply_answers(profile: dict, answers: dict, interpretation: dict | None) -> dict:
+def apply_answers(profile: dict, answers: dict, interpretation: dict | None, account_ids: set[str] = frozenset()) -> dict:
     view = answers.get("view") if answers.get("view") in VIEWS else "overview"
     detail = VIEWS[view]
     focus = [t for t in answers.get("focus") or [] if t in TOPICS]
@@ -76,8 +99,9 @@ def apply_answers(profile: dict, answers: dict, interpretation: dict | None) -> 
         if interpretation.get("tone") in TONES:
             tone = interpretation["tone"]
 
+    goal = clean_goal(answers.get("goal"), set(account_ids)) if "goal" in focus else None
     profile.update({
-        "onboarded": True, "answers": answers, "detail": detail, "focus": focus[:4], "tone": tone,
+        "onboarded": True, "answers": answers, "detail": detail, "focus": focus[:4], "tone": tone, "goal": goal,
         "note": (interpretation or {}).get("summary"), "updated": now(),
     })
     log(profile, "you", f"You set up your TrustRoom: {mode_of(detail)} view, "
@@ -118,6 +142,6 @@ def save(profile: dict) -> None:
 
 def public(profile: dict) -> dict:
     """What the browser gets (everything except internal bookkeeping)."""
-    keys = ("customer_id", "onboarded", "answers", "detail", "tone", "focus", "hidden", "added", "log", "note",
+    keys = ("customer_id", "onboarded", "answers", "detail", "tone", "focus", "hidden", "added", "goal", "log", "note",
             "counters")
     return {k: profile.get(k) for k in keys} | {"mode": mode_of(profile.get("detail", 0.5))}

@@ -4,7 +4,7 @@
         │  Authorization: Bearer <access_token from the e-banking context>
         ▼
     this app ──► banking API   (all customer data; the numbers)
-             ──► Apertus       (headline wording, reading free-text answers; optional)
+             ──► Apertus       (chat, headline wording, reading free-text answers; optional)
              ──► DATA_DIR      (the customer's TrustRoom profile, stays inside the bank)
 
 The customer is identified by their banking token: the API tells us whose token it is, so one
@@ -22,9 +22,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, bank, llm, profile as profiles
-from .insights import build_facts
-from .layout import MODULES
+from . import adapt, bank, chat, llm, profile as profiles
+from .insights import build_facts, plan_goal
+from .layout import MODULES, build_layout
 
 WEB = Path(__file__).resolve().parent.parent / "web"
 FACTS_TTL = 120  # seconds
@@ -48,20 +48,31 @@ async def _facts(token: str, fresh: bool = False) -> dict:
         raw = await bank.fetch_all(token)
     except bank.BankError as error:
         raise HTTPException(error.status, str(error)) from error
-    today = date.fromisoformat(raw["system"]["today"])
-    facts = build_facts(raw, today)
+    facts = build_facts(raw, date.fromisoformat(raw["system"]["today"]))
     _facts_cache[token] = (time.time(), facts)
     return facts
 
 
+def _personal(facts: dict, profile: dict) -> dict:
+    """The shared facts plus what depends on this profile (the customer's own goal). Never mutates the cache."""
+    return {**facts, "dream": plan_goal(profile.get("goal"), facts, date.fromisoformat(facts["today"]))}
+
+
 async def _room(token: str, fresh: bool = False) -> tuple[dict, dict]:
     facts = await _facts(token, fresh)
-    return profiles.load(facts["customer"]["id"]), facts
+    profile = profiles.load(facts["customer"]["id"])
+    return profile, _personal(facts, profile)
+
+
+def _account_ids(facts: dict) -> set[str]:
+    return {a["account_id"] for a in facts["accounts"]}
 
 
 def _response(profile: dict, facts: dict, include_facts: bool = True) -> dict:
-    out = {"profile": profiles.public(profile), "layout": adapt.room_layout(profile, facts),
-           "suggested": profiles.suggested_from_data(facts), "llm": llm.ENABLED}
+    standard = build_layout(profiles.new_profile(profile["customer_id"]) | profiles.STANDARD, {**facts, "dream": None})
+    out = {"profile": profiles.public(profile), "layout": adapt.room_layout(profile, facts), "standard_layout": standard,
+           "suggested": profiles.suggested_from_data(facts), "chat_suggestions": chat.suggestions(facts, profile),
+           "llm": llm.ENABLED}
     if include_facts:
         out["facts"] = facts
     return out
@@ -85,6 +96,7 @@ class Onboarding(BaseModel):
     focus: list[str] = []
     tone: str = "factual"
     free_text: str = ""
+    goal: dict | None = None
 
 
 @app.post("/api/onboarding")
@@ -93,28 +105,23 @@ async def onboarding(body: Onboarding, authorization: str | None = Header(None))
     interpretation = await llm.interpret(body.free_text)
     fresh = profiles.new_profile(profile["customer_id"])
     fresh["log"] = profile.get("log", [])
-    profiles.apply_answers(fresh, body.model_dump(), interpretation)
+    profiles.apply_answers(fresh, body.model_dump(), interpretation, _account_ids(facts))
     profiles.save(fresh)
-    return _response(fresh, facts) | {"interpretation": interpretation}
+    return _response(fresh, _personal(facts, fresh)) | {"interpretation": interpretation}
 
 
 class ProfilePatch(BaseModel):
-    detail: float | None = None
     tone: str | None = None
     focus: list[str] | None = None
     hidden: list[str] | None = None
     add: str | None = None
+    goal: dict | None = None
+    remove_goal: bool = False
 
 
 @app.patch("/api/profile")
 async def patch_profile(body: ProfilePatch, authorization: str | None = Header(None)) -> dict:
     profile, facts = await _room(_token(authorization))
-    if body.detail is not None:
-        before = profiles.mode_of(profile["detail"])
-        profile["detail"] = min(max(body.detail, 0.0), 1.0)
-        after = profiles.mode_of(profile["detail"])
-        if before != after:
-            profiles.log(profile, "you", f"You switched from {before} to {after} view.")
     if body.tone in profiles.TONES and body.tone != profile["tone"]:
         profile["tone"] = body.tone
         profiles.log(profile, "you", f"You chose a {body.tone} tone.")
@@ -130,8 +137,19 @@ async def patch_profile(body: ProfilePatch, authorization: str | None = Header(N
         profile["hidden"] = [m for m in profile["hidden"] if m != body.add]
         adapt.apply_events(profile, [{"kind": "add", "module": body.add}])
         profiles.log(profile, "you", f"You added “{MODULES[body.add].title}”.")
+    if body.goal is not None:
+        goal = profiles.clean_goal(body.goal, _account_ids(facts))
+        if goal:
+            profile["goal"] = goal
+            if "goal" not in profile["focus"]:
+                profile["focus"].append("goal")
+            profiles.log(profile, "you", f"You set your goal: {goal['name']}.")
+    if body.remove_goal and profile.get("goal"):
+        profiles.log(profile, "you", f"You removed your goal “{profile['goal']['name']}”.")
+        profile["goal"] = None
     profiles.save(profile)
-    return _response(profile, facts, include_facts=False)
+    facts = _personal(facts, profile)
+    return _response(profile, facts, include_facts=True)
 
 
 class Events(BaseModel):
@@ -174,7 +192,7 @@ async def reset(body: Reset, authorization: str | None = Header(None)) -> dict:
         profile["last_session"] = None
         profiles.log(profile, "you", "You reset what the TrustRoom learned from your usage.")
     profiles.save(profile)
-    return _response(profile, facts)
+    return _response(profile, _personal(facts, profile))
 
 
 @app.get("/api/narrative")
@@ -187,7 +205,28 @@ async def narrative(authorization: str | None = Header(None)) -> dict:
     return _narrative_cache[key]
 
 
+class Chat(BaseModel):
+    messages: list[dict]
+
+
+@app.post("/api/chat")
+async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) -> dict:
+    profile, facts = await _room(_token(authorization))
+    if not body.messages:
+        raise HTTPException(422, "No message")
+    return await chat.answer(body.messages, facts, profile)
+
+
 # --- Static frontend ----------------------------------------------------------------------------
+
+@app.middleware("http")
+async def revalidate_static(request, call_next):
+    """Browsers must re-check our JS/CSS, so an update is never mixed with a cached old module."""
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
+
 
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 

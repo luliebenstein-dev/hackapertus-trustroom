@@ -443,7 +443,8 @@ def build_facts(raw: dict, today: date) -> dict:
             "children": customer.get("children"), "risk_profile": customer.get("risk_profile"),
         },
         "accounts": [{"account_id": a["account_id"], "name": a["name"], "type": a["type"],
-                      "balance": _r(a["current_balance_chf"]), "path": f"/accounts/{a['account_id']}"} for a in accounts],
+                      "balance": _r(a["current_balance_chf"]), "savings_goal": a.get("savings_goal"),
+                      "path": f"/accounts/{a['account_id']}"} for a in accounts],
         "kpis": {
             "liquidity": _r(liquidity), "pillar3a": _r(pillar_total), "financial_assets": _r(financial_assets),
             "financial_assets_change_12m": _r(financial_assets - year_ago["total"]),
@@ -453,6 +454,8 @@ def build_facts(raw: dict, today: date) -> dict:
                                                     "direction": "debit"}),
             "savings_rate_12m": None if savings_rate_12 is None else round(savings_rate_12, 3),
             "income_12m": _r(income_12), "spending_12m": _r(spending_12),
+            "pillar3a_in_12m": _r(sum(b["amount"] for b in bookings if b["_pillar"] and b["amount"] > 0
+                                      and _month(b["_date"]) in last12)),
         },
         "months": month_rows,
         "categories": categories,
@@ -647,3 +650,95 @@ def build_alerts(f: dict, upcoming: list[dict], today: date) -> list[dict]:
             "action": {"label": "See upcoming payments", "path": "/payments?tab=pending"},
         })
     return alerts
+
+
+# --- A personal goal the customer set in the TrustRoom (e.g. "a sports car") -----------------------
+
+# Everyday categories where cutting back is realistic, with a moderate share. Fixed costs are never levers.
+GOAL_LEVERS = [("Eating out", 0.30), ("Shopping", 0.40), ("Leisure & travel", 0.25),
+               ("Phone, internet & subscriptions", 0.20)]
+
+
+def _add_months(d: date, n: int) -> str:
+    y, m = divmod(d.month - 1 + n, 12)
+    return f"{d.year + y:04d}-{m + 1:02d}"
+
+
+def _months_until(today: date, ym: str) -> int:
+    return (int(ym[:4]) - today.year) * 12 + int(ym[5:7]) - today.month
+
+
+def plan_goal(goal: dict | None, facts: dict, today: date) -> dict | None:
+    """Progress and a savings plan for the customer's own goal, from their real cash flow.
+
+    capacity = average monthly (income − spending) of the last 12 full months, minus what goes into pillar 3a
+    (that money is locked). Levers: realistic cuts in everyday categories, based on the last 3 months.
+    """
+    if not goal or not goal.get("target"):
+        return None
+    target = float(goal["target"])
+    account = next((a for a in facts["accounts"] if a["account_id"] == goal.get("account_id")), None)
+    saved = float(account["balance"]) if account else 0.0
+    remaining = max(target - saved, 0.0)
+
+    full = [m for m in facts["months"] if not m["partial"]][-12:]
+    n = max(len(full), 1)
+    net = sum(m["net"] for m in full) / n
+    pillar = facts["kpis"].get("pillar3a_in_12m", 0.0) / n
+    capacity = net - pillar
+
+    def months_for(per_month: float) -> int | None:
+        if remaining <= 0:
+            return 0
+        return -(-remaining // per_month) if per_month > 0 else None  # ceiling
+
+    rows = {r["category"]: r for r in facts["categories"]["last_3_months"]["rows"]}
+    levers = []
+    for category, share in GOAL_LEVERS:
+        row = rows.get(category)
+        if not row:
+            continue
+        saving = round(row["monthly_avg"] * share)
+        if saving >= 20:
+            levers.append({"category": category, "share": share, "monthly_avg": row["monthly_avg"],
+                           "saving": float(saving), "path": row["path"], "count": row["count"]})
+    plan_capacity = max(capacity, 0.0) + sum(l["saving"] for l in levers)
+
+    m_now, m_plan = months_for(capacity), months_for(plan_capacity)
+    target_date = goal.get("target_date") or None
+    months_left = _months_until(today, target_date) if target_date else None
+    required = remaining / months_left if months_left and months_left > 0 else None
+
+    horizon = max([x for x in (m_plan, months_left, 24) if x] + [0])
+    horizon = int(min(horizon + 3, 240))
+    projection = [{"month": _add_months(today, i),
+                   "current": _r(min(saved + max(capacity, 0.0) * i, target * 1.2)),
+                   "plan": _r(min(saved + plan_capacity * i, target * 1.2))} for i in range(horizon + 1)]
+
+    milestones = []
+    for share in (0.25, 0.5, 0.75, 1.0):
+        amount = target * share
+        if saved >= amount:
+            milestones.append({"share": share, "amount": _r(amount), "reached": True})
+        else:
+            need = amount - saved
+            plan_m = -(-need // plan_capacity) if plan_capacity > 0 else None
+            milestones.append({"share": share, "amount": _r(amount), "reached": False,
+                               "plan_month": _add_months(today, int(plan_m)) if plan_m is not None else None})
+
+    return {
+        "name": goal.get("name") or "My goal", "kind": goal.get("kind") or "other", "target": _r(target),
+        "saved": _r(saved), "remaining": _r(remaining), "progress": round(min(saved / target, 1.0), 3) if target else 0,
+        "account_id": account["account_id"] if account else None, "account_name": account["name"] if account else None,
+        "account_path": account["path"] if account else None,
+        "shared_with": account.get("savings_goal") if account else None,
+        "avg_net_12m": _r(net), "pillar3a_per_month": _r(pillar), "capacity": _r(capacity),
+        "months_at_current_pace": int(m_now) if m_now is not None else None,
+        "eta_current": _add_months(today, int(m_now)) if m_now is not None else None,
+        "levers": levers, "plan_capacity": _r(plan_capacity),
+        "months_with_plan": int(m_plan) if m_plan is not None else None,
+        "eta_plan": _add_months(today, int(m_plan)) if m_plan is not None else None,
+        "target_date": target_date, "months_to_target_date": months_left,
+        "required_per_month": _r(required) if required is not None else None,
+        "projection": projection, "milestones": milestones,
+    }

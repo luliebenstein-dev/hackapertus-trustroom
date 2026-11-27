@@ -84,10 +84,13 @@ def _numbers(text: str) -> set[float]:
     return out
 
 
-def numbers_are_grounded(text: str, source: str) -> bool:
-    """True if every number in `text` also appears in `source` (rounded to whole units)."""
+def numbers_are_grounded(text: str, source: str, allow_small: int = 0) -> bool:
+    """True if every number in `text` also appears in `source` (rounded to whole units).
+
+    `allow_small` lets counts like "3 bills" or "2 months" (≤ that value) pass without a source.
+    """
     allowed = _numbers(source)
-    return all(n in allowed for n in _numbers(text))
+    return all(n in allowed or 0 <= n <= allow_small for n in _numbers(text))
 
 
 async def narrate(facts: dict, tone: str) -> dict:

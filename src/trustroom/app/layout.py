@@ -26,6 +26,8 @@ class Module:
 
 MODULES: dict[str, Module] = {
     "status": Module("How you're doing", base=100),
+    "dream": Module("Your goal", ("goal",), base=70, requires=lambda f: bool(f.get("dream")),
+                    data_reason="Your own goal"),
     "actions": Module("What needs attention", base=60,
                       requires=lambda f: any(a["severity"] in ("urgent", "attention", "info") for a in f["alerts"])),
     "kpis": Module("Key figures", base=48, min_detail=0.35),
@@ -51,8 +53,8 @@ MODULES: dict[str, Module] = {
 }
 
 VISIBLE = {"simple": 4, "balanced": 8, "detailed": 99}
-WIDE = {"detailed": {"cashflow", "networth", "yearly", "performance", "spending", "allocation"},
-        "balanced": {"cashflow", "networth"}, "simple": set()}
+WIDE = {"detailed": {"cashflow", "networth", "yearly", "performance", "spending", "allocation", "dream"},
+        "balanced": {"cashflow", "networth", "dream"}, "simple": {"dream"}}
 
 
 def engagement_norm(profile: dict, module_id: str) -> float:
@@ -105,7 +107,8 @@ def build_layout(profile: dict, facts: dict) -> dict:
             reason = "You look at this often"
         else:
             reason = m.data_reason
-        modules.append({"id": module_id, "title": m.title, "reason": reason,
+        title = facts["dream"]["name"] if module_id == "dream" else m.title
+        modules.append({"id": module_id, "title": title, "reason": reason,
                         "wide": module_id in WIDE[mode], "learned": round(learned, 2)})
 
     visible = [x for x in modules if x["id"] not in hidden]

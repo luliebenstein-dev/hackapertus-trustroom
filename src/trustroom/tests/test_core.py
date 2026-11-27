@@ -4,13 +4,18 @@ Run (in the container, which has all dependencies):
     docker compose run --rm trustroom python -m unittest discover -s tests -v
 """
 
+import asyncio
+import json
+import math
 import unittest
 from datetime import date, timedelta
 
+from app import chat, llm
 from app.adapt import apply_events, resolve, room_layout, suggestions
-from app.insights import build_facts, categorise, parse_chf_amount
+from app.insights import GOAL_LEVERS, _add_months, build_facts, categorise, parse_chf_amount, plan_goal
+from app.layout import build_layout
 from app.llm import keyword_interpretation, numbers_are_grounded, template_headline
-from app.profile import apply_answers, mode_of, new_profile, suggested_from_data
+from app.profile import STANDARD, apply_answers, clean_goal, mode_of, new_profile, suggested_from_data
 
 TODAY = date(2026, 11, 27)
 
@@ -21,35 +26,45 @@ def booking(i, day, amount, name, ttype="debit_card", account="ACC-PRIV", text=N
             "booking_text": text or name, "balance_after": balance}
 
 
-def raw_customer(tight=True):
-    """Six months of a small household: salary, child support (missing this month), rent, groceries."""
+def raw_customer(tight=True, reminder=True, extra_spend=0.0):
+    """Six months of a small household: salary, child support (missing this month), rent, groceries, a little
+    shopping and eating out, and CHF 250 a month into pillar 3a."""
     bookings, i, bal = [], 0, 1500.0
     for back in range(6, 0, -1):
         first = (TODAY.replace(day=1) - timedelta(days=30 * back)).replace(day=1)
-        for d, amount, name, ttype, text in [
-            (25, 3000.0, "Apotheke AG", "salary", "Lohn"),
-            (5, 1050.0, "Patrick R", "incoming_transfer", "Unterhalt"),
-            (1, -1640.0, "Wohnbau Talgut", "standing_order", "Miete"),
-            (10, -900.0 if tight else -300.0, "Migros", "debit_card", "Migros Winterthur"),
-            (15, -600.0, "Coop", "debit_card", "Coop"),
+        for d, amount, name, ttype, text, account, iban in [
+            (25, 3000.0, "Apotheke AG", "salary", "Lohn", "ACC-PRIV", None),
+            (5, 1050.0, "Patrick R", "incoming_transfer", "Unterhalt", "ACC-PRIV", None),
+            (1, -1640.0, "Wohnbau Talgut", "standing_order", "Miete", "ACC-PRIV", None),
+            (10, -900.0 - extra_spend if tight else -300.0 - extra_spend, "Migros", "debit_card", "Migros Winterthur", "ACC-PRIV", None),
+            (15, -600.0, "Coop", "debit_card", "Coop", "ACC-PRIV", None),
+            (12, -100.0, "Zalando", "debit_card", "Zalando", "ACC-PRIV", None),        # shopping: 40% = 40 → a lever
+            (13, -60.0, "Restaurant Engel", "debit_card", "Restaurant", "ACC-PRIV", None),  # eating out: 30% = 18 → too small
+            (26, -250.0, "Vorsorgekonto Säule 3a", "standing_order", "Übertrag 3a", "ACC-PRIV", "CH03"),
+            (26, 250.0, "Privatkonto", "account_transfer", "Einzahlung 3a", "ACC-3A", "CH01"),
         ]:
-            bal += amount
+            bal += amount if account == "ACC-PRIV" else 0
             i += 1
-            bookings.append(booking(i, first.replace(day=d), amount, name, ttype, text=text, balance=bal))
+            bookings.append(booking(i, first.replace(day=d), amount, name, ttype, account=account, text=text, iban=iban, balance=bal))
     i += 1
     bookings.append(booking(i, TODAY.replace(day=25), 3000.0, "Apotheke AG", "salary", text="Lohn", balance=bal + 3000))
+    bookings.sort(key=lambda b: (b["booking_date"], b["booking_id"]))
     accounts = [
         {"account_id": "ACC-PRIV", "name": "Privatkonto", "type": "current", "iban": "CH01", "current_balance": 2000.0,
          "current_balance_chf": 2000.0, "opening_balance": 1500.0, "savings_goal": None, "purpose": ""},
         {"account_id": "ACC-SAV", "name": "Notgroschen", "type": "savings", "iban": "CH02", "current_balance": 300.0,
          "current_balance_chf": 300.0, "opening_balance": 300.0, "savings_goal": "Notgroschen CHF 3'000", "purpose": ""},
+        {"account_id": "ACC-3A", "name": "Säule 3a", "type": "pillar3a", "iban": "CH03", "current_balance": 1500.0,
+         "current_balance_chf": 1500.0, "opening_balance": 0.0, "savings_goal": None, "purpose": ""},
     ]
     upcoming = [
-        {"due_date": "2026-11-30", "debit_account_id": "ACC-PRIV", "type": "qr_bill", "payee_name": "Zahnarzt",
-         "amount": 440.0, "currency": "CHF", "amount_chf": 440.0, "description": "Rechnung – 2. Mahnung", "source_id": "PAY-1"},
         {"due_date": "2026-12-07", "debit_account_id": "ACC-PRIV", "type": "direct_debit", "payee_name": "Ratenwerk Finanz AG",
          "amount": 77.8, "currency": "CHF", "amount_chf": 77.8, "description": "Ratenvertrag, Rate 21/24", "source_id": "PAY-2"},
     ]
+    if reminder:
+        upcoming.insert(0, {"due_date": "2026-11-30", "debit_account_id": "ACC-PRIV", "type": "qr_bill", "payee_name": "Zahnarzt",
+                            "amount": 440.0, "currency": "CHF", "amount_chf": 440.0, "description": "Rechnung – 2. Mahnung",
+                            "source_id": "PAY-1"})
     return {
         "customer": {"customer_id": "CUST-T", "first_name": "Test", "last_name": "Person"},
         "accounts": {"items": accounts}, "bookings": bookings, "upcoming": {"items": upcoming},
@@ -155,6 +170,171 @@ class Language(unittest.TestCase):
     def test_keyword_interpretation(self):
         i = keyword_interpretation("Numbers stress me out, I just want to get through the month")
         self.assertEqual(i["detail"], "simpler")
+
+
+class Goal(unittest.TestCase):
+    """The customer's own goal (e.g. a sports car): validation and the savings plan."""
+
+    IDS = {"ACC-PRIV", "ACC-SAV", "ACC-3A"}
+
+    def setUp(self):
+        self.f = build_facts(raw_customer(), TODAY)
+
+    def plan(self, f=None, **goal):
+        return plan_goal(clean_goal({"name": "Sports car", "kind": "car", "target": 3000, "account_id": "ACC-SAV", **goal}, self.IDS),
+                         f or self.f, TODAY)
+
+    def test_clean_goal(self):
+        self.assertIsNone(clean_goal({"target": "abc"}, self.IDS))
+        self.assertIsNone(clean_goal({"target": 0}, self.IDS))
+        self.assertIsNone(clean_goal({"target": "nan"}, self.IDS))
+        self.assertIsNone(clean_goal({"target": "inf"}, self.IDS))
+        self.assertIsNone(clean_goal(None, self.IDS))
+        g = clean_goal({"name": "x" * 99, "kind": "boat", "target": "40000", "target_date": "2029-13", "account_id": "ACC-XYZ"}, self.IDS)
+        self.assertEqual((len(g["name"]), g["kind"], g["target"], g["target_date"], g["account_id"]), (60, "other", 40000.0, None, None))
+        self.assertIsNone(clean_goal({"target": 1, "target_date": "1999-01"}, self.IDS)["target_date"])
+        self.assertEqual(clean_goal({"target": 1, "target_date": "2029-12", "account_id": "ACC-SAV"}, self.IDS)["account_id"], "ACC-SAV")
+
+    def test_progress_and_capacity(self):
+        d = self.plan()
+        self.assertEqual((d["saved"], d["remaining"], d["progress"]), (300.0, 2700.0, 0.1))
+        full = [m for m in self.f["months"] if not m["partial"]][-12:]
+        self.assertEqual(self.f["kpis"]["pillar3a_in_12m"], 1500.0)
+        expected = sum(m["net"] for m in full) / len(full) - 1500.0 / len(full)
+        self.assertAlmostEqual(d["capacity"], round(expected, 2), places=2)
+        self.assertGreater(d["capacity"], 0)
+
+    def test_levers(self):
+        d = self.plan()
+        self.assertTrue(all(l["category"] in dict(GOAL_LEVERS) and l["saving"] >= 20 for l in d["levers"]))
+        cats = [l["category"] for l in d["levers"]]
+        self.assertIn("Shopping", cats)
+        self.assertNotIn("Eating out", cats)  # 30% of CHF 60 = 18, below the threshold
+        self.assertEqual(d["plan_capacity"], round(d["capacity"] + sum(l["saving"] for l in d["levers"]), 2))
+
+    def test_eta_with_and_without_plan(self):
+        d = self.plan()
+        months_now = math.ceil(d["remaining"] / d["capacity"])
+        months_plan = math.ceil(d["remaining"] / d["plan_capacity"])
+        self.assertEqual((d["months_at_current_pace"], d["eta_current"]), (months_now, _add_months(TODAY, months_now)))
+        self.assertEqual((d["months_with_plan"], d["eta_plan"]), (months_plan, _add_months(TODAY, months_plan)))
+        self.assertLessEqual(d["eta_plan"], d["eta_current"])
+        self.assertIsNone(d["required_per_month"])
+        self.assertGreaterEqual(len(d["projection"]), months_plan)
+        self.assertEqual(d["milestones"][-1]["plan_month"], d["eta_plan"])
+
+    def test_target_date(self):
+        d = self.plan(target_date="2027-11")
+        self.assertEqual(d["months_to_target_date"], 12)
+        self.assertEqual(d["required_per_month"], 225.0)
+        for past in ("2026-11", "2025-01"):  # this month or already past: no "per month needed"
+            self.assertIsNone(self.plan(target_date=past)["required_per_month"])
+
+    def test_already_reached(self):
+        d = self.plan(target=200)
+        self.assertEqual((d["remaining"], d["progress"], d["months_at_current_pace"], d["eta_plan"]), (0.0, 1.0, 0, "2026-11"))
+        self.assertTrue(all(m["reached"] for m in d["milestones"]))
+
+    def test_nothing_left_over(self):
+        f = build_facts(raw_customer(extra_spend=2000.0), TODAY)
+        d = self.plan(f)
+        self.assertLessEqual(d["capacity"], 0)
+        self.assertIsNone(d["eta_current"])
+        self.assertIsNone(d["months_at_current_pace"])
+        self.assertEqual(d["plan_capacity"], sum(l["saving"] for l in d["levers"]))
+        self.assertIsNotNone(d["eta_plan"])  # the levers alone still make it reachable
+        self.assertTrue(all(p["current"] == d["saved"] for p in d["projection"]))
+
+    def test_without_account_starts_from_zero(self):
+        d = plan_goal(clean_goal({"target": 1000, "account_id": "GONE"}, self.IDS), self.f, TODAY)
+        self.assertEqual((d["saved"], d["account_id"], d["account_path"]), (0.0, None, None))
+        json.dumps(d)
+
+    def test_no_goal(self):
+        self.assertIsNone(plan_goal(None, self.f, TODAY))
+
+
+class GoalLayout(unittest.TestCase):
+    def setUp(self):
+        base = build_facts(raw_customer(reminder=False), TODAY)
+        self.goal = clean_goal({"name": "Sports car", "kind": "car", "target": 3000, "account_id": "ACC-SAV"}, {"ACC-SAV"})
+        self.f = {**base, "dream": plan_goal(self.goal, base, TODAY)}
+
+    def test_dream_comes_right_after_status(self):
+        p = new_profile("CUST-T")
+        apply_answers(p, {"view": "overview", "focus": ["goal", "spending"], "tone": "factual", "goal": self.goal}, None, {"ACC-SAV"})
+        self.assertEqual(p["goal"]["name"], "Sports car")
+        modules = build_layout(p, self.f)["modules"]
+        self.assertEqual([m["id"] for m in modules[:2]], ["status", "dream"])
+        self.assertEqual(modules[1]["title"], "Sports car")
+
+    def test_goal_ignored_without_goal_topic(self):
+        p = new_profile("CUST-T")
+        apply_answers(p, {"view": "overview", "focus": ["spending"], "tone": "factual", "goal": self.goal}, None, {"ACC-SAV"})
+        self.assertIsNone(p["goal"])
+
+    def test_standard_view_is_the_same_for_everyone(self):
+        layout = build_layout(new_profile("CUST-T") | STANDARD, {**self.f, "dream": None})
+        self.assertEqual(layout["mode"], "balanced")
+        self.assertNotIn("dream", [m["id"] for m in layout["modules"] + layout["more"]])
+
+
+class Chat(unittest.TestCase):
+    def setUp(self):
+        base = build_facts(raw_customer(), TODAY)
+        goal = clean_goal({"name": "Sports car", "kind": "car", "target": 3000, "account_id": "ACC-SAV"}, {"ACC-SAV"})
+        self.f = {**base, "dream": plan_goal(goal, base, TODAY)}
+        self.plain = {**base, "dream": None}
+
+    def test_detect_intent(self):
+        cases = {
+            "Will my money last until payday?": "payday", "What's due next week?": "bills",
+            "Where did my money go last month?": "spending", "How long until my sports car?": "dream",
+            "Am I okay this month?": "status", "I have debts I can't pay": "help",
+            "When is my credit card bill due?": "bills",  # "card" must not trigger the car goal
+        }
+        for question, intent in cases.items():
+            self.assertEqual(chat.detect_intent(question, self.f), intent, question)
+        self.assertNotEqual(chat.detect_intent("How long until my sports car?", self.plain), "dream")
+        self.assertIsNone(chat.detect_intent("How did my portfolio do?", self.plain))  # no portfolio → no answer
+
+    def test_exact_answers_come_from_the_facts(self):
+        ml = self.f["money_left"]
+        payday = chat.exact_answer("payday", self.f)
+        self.assertTrue(numbers_are_grounded(payday["text"], json.dumps(ml) + " 25 Dec"))
+        self.assertEqual("tight" in payday["text"], ml["projected_buffer"] < 0)
+        squeezed = build_facts(raw_customer(extra_spend=2000.0), TODAY)
+        self.assertIn("tight", chat.exact_answer("payday", squeezed)["text"])
+        bills = chat.exact_answer("bills", self.f)
+        self.assertIn("Zahnarzt", bills["text"])
+        self.assertEqual(bills["links"][0]["path"], "/payments?tab=pending")
+        spending = chat.exact_answer("spending", self.f)
+        self.assertIn("Groceries", spending["text"])
+        self.assertTrue(any(l["path"].startswith("/movements?") for l in spending["links"]))
+        dream = chat.exact_answer("dream", self.f)
+        self.assertIn("Sports car", dream["text"])
+        self.assertIn("/accounts/ACC-SAV", dream["links"][0]["path"])
+        self.assertIn("This needs your attention now", chat.exact_answer("status", self.f)["text"])
+        self.assertIn("schulden.ch", chat.exact_answer("help", self.f)["text"])
+        self.assertIsNone(chat.exact_answer(None, self.f)["text"])
+        levers = [{"category": "Eating out", "saving": 50.0}, {"category": "Shopping", "saving": 200.0}]
+        self.assertIn("shopping, CHF 200", chat.exact_answer("dream", {**self.f, "dream": {**self.f["dream"], "levers": levers}})["text"])
+        reached = {**self.f, "dream": {**self.f["dream"], "remaining": 0.0}}
+        self.assertIn("already saved enough", chat.exact_answer("dream", reached)["text"])
+
+    @unittest.skipIf(llm.ENABLED, "runs without a model")
+    def test_answer_without_model(self):
+        r = asyncio.run(chat.answer([{"role": "user", "content": "What's due next week?"}], self.f, {"tone": "factual"}))
+        self.assertEqual((r["source"], r["intent"], r["text"]), ("facts", "bills", chat.exact_answer("bills", self.f)["text"]))
+        r = asyncio.run(chat.answer([{"role": "user", "content": "Tell me a joke"}], self.f, {"tone": "factual"}))
+        self.assertEqual((r["source"], r["intent"]), ("facts", None))
+        self.assertTrue(r["suggestions"])
+        json.dumps(r)
+
+    def test_number_guard_allows_small_counts(self):
+        self.assertFalse(numbers_are_grounded("You have 3 bills.", "{}"))
+        self.assertTrue(numbers_are_grounded("You have 3 bills.", "{}", allow_small=12))
+        self.assertFalse(numbers_are_grounded("Save 13 francs.", "{}", allow_small=12))
 
 
 if __name__ == "__main__":

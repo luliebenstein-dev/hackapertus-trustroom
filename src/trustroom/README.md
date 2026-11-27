@@ -1,39 +1,62 @@
 # Adaptive TrustRoom
 
 A TrustRoom that arranges itself around the customer. A few questions at the start, then a fully personal view,
-and it keeps adapting to how the customer actually uses it.
+and it keeps adapting to how the customer actually uses it. Next to it, a **chat** tab for quick questions.
 
-| Daniela (single parent, tight budget) | Marco (homeowner) | Lukas (investor, data lover) |
+## The three demo scenarios
+
+| Daniela Rüegg, single mother, tight budget | Jana Widmer, "in the middle", saving for a sports car | Lukas Meier, investor who enjoys data |
 |---|---|---|
-| **Simple view**: one big status ("Something needs your attention"), plain-language action cards with one button each, money left until payday, next bills, free budget/debt counselling | **Balanced view**: key figures, mortgage tranches on a timeline with the renewal in 4 months, savings goal, upcoming payments | **Detailed view**: assets over 36 months stacked by asset class, year-by-year progression, portfolio vs. paid in, allocation, 12-month category breakdown with tables |
+| **Simple view**, no boxes: a traffic light that says at a glance whether there is active stress ("You're doing fine" / "A few things worth noting" / "This needs your attention now"), then only what to do, in plain words with one button each (dentist bill at the 2nd reminder, child support missing), money left until payday, what's fine, free budget/debt counselling | **Balanced view** built around her own goal: a car-themed goal module with a progress road (the car sits at her 12%), a plan from her own spending with levers she can tick on and off (e.g. 40% less shopping = +CHF 206 a month), "at current pace" vs. "with your plan" (Feb 2040 → May 2031), what her target date would need, projection chart and milestones | **Detailed view**: assets over 36 months stacked by asset class, year-by-year progression, portfolio vs. paid in, allocation, 12-month category breakdown with tables |
+
+Marco (homeowner, mortgage renewal in 4 months) gets a balanced view with the mortgage timeline.
+
+There is no manual Simple/Balanced/Detailed switch: each customer gets their own view. A **Standard view** button in
+the corner shows the same balanced view every customer would get, as a fallback if the personalisation got it wrong.
 
 ## How it adapts
 
-1. **Onboarding (4 steps, < 1 min):** how much detail, which topics, which tone, plus an optional free-text note.
-   Answers the accounts suggest are preselected and labelled "suggested from your accounts"
-   (e.g. a portfolio suggests the detailed view, a tight budget suggests the calm one).
-2. **Layout engine (`app/layout.py`):** the same 14 modules for everyone; what changes is the selection, order and
-   variant (simple / balanced / detailed). Each module shows *why* it is there ("You said: my investments").
+1. **Onboarding (< 1 min):** how much detail, which topics, a goal step when "Saving for something special" is picked
+   (car / trip / home / other, name, amount, optional date, the account it's saved on), tone, plus an optional
+   free-text note. Answers the accounts suggest are preselected and labelled "suggested from your accounts"
+   (a portfolio suggests the detailed view, a tight budget the calm one).
+2. **Layout engine (`app/layout.py`):** the same 15 modules for everyone (incl. the goal module); what changes is the
+   selection, order and variant (simple / balanced / detailed). Each module shows *why* it is there.
 3. **Learning from usage (`app/adapt.py`, `web/js/tracker.js`):** time on screen, opened details, followed links,
    pinned and hidden modules. Used modules move up ("Moved up: you look at this often"). Bigger changes are
    only **suggested**, never done silently:
    - opened the details 3× in the simple view → "Shall I show a bit more by default?"
    - modules shown but unused for 3 sessions → "Hide them for a calmer view?"
    - often checks something outside their topics → "Add this topic?"
-4. **Customer in control:** detail level, tone and topics can be changed anytime; "What your TrustRoom learned"
-   lists every change with its reason; usage learning can be reset.
+4. **Customer in control:** tone, topics and goal can be changed anytime; "What your TrustRoom learned" lists every
+   change with its reason; usage learning can be reset; the questions can be answered again.
+
+## Chat
+
+The chat tab (`app/chat.py`, `web/js/chat.js`) answers questions about the customer's own money.
+
+- **Exact answers from the facts:** questions about payday, bills, spending, the goal, portfolio, mortgage, savings
+  goals, "am I okay?" and debt help are recognised (English and German keywords) and answered directly from the
+  computed facts, with links to the bookings. This works without any model.
+- **Apertus, when configured:** answers in the customer's tone from a compact facts summary. The number guard checks
+  the reply; if it contains a figure that isn't in the data, the exact answer is shown instead (or the reply is
+  marked as unverified when there is no exact answer).
+- Every reply shows where it came from ("Calculated from your data" / "Apertus · figures checked").
 
 ## Reliability and traceability
 
 - **Every number is computed deterministically** in `app/insights.py` from the banking API (bookings, accounts,
   upcoming payments, portfolio, loans). Categorisation is rule-based and reproducible.
+- **The goal plan** (`plan_goal`): what's left over = average monthly income − spending of the last 12 months,
+  minus pillar 3a payments (locked money). Levers = realistic cuts in everyday categories only (eating out −30%,
+  shopping −40%, leisure −25%, subscriptions −20%, from the last 3 months; at least CHF 20 a month), each linked to
+  its bookings. Fixed costs are never levers.
 - **Every figure links to its source:** "Show the bookings" deep links (`/movements?ids=…`, month filters,
   `/payments`, `/loans/…`) open exactly the bookings behind a number in the e-banking.
-- **Apertus only writes words:** the headline in the customer's tone and the interpretation of the free-text note.
-  A guard rejects any model text containing a number that isn't in the facts it was given (fallback: template text).
-  Without `LLM_*` configured, everything works with deterministic text.
-- **Ethics built in:** the simple view for tight budgets shows free counselling (Budgetberatung Schweiz,
-  Schuldenberatung Schweiz), never offers credit; the portfolio module says it's not investment advice.
+- **Apertus only writes words:** the headline in the customer's tone, chat replies and the interpretation of the
+  free-text note, always behind the number guard. Without `LLM_*` configured, everything works with deterministic text.
+- **Ethics built in:** tight budgets see free counselling (Budgetberatung Schweiz, Schuldenberatung Schweiz), never
+  offers of credit; portfolio and goal modules say they're not advice.
 - Any module can be **pinned to the e-banking dashboard** as a declarative widget (`POST /dashboards/{id}/widgets`).
 
 ## Alerts it finds in the demo data
@@ -57,6 +80,8 @@ docker compose up -d --build
 - In the e-banking: http://localhost:8090, log in (e.g. `daniela` / `daniela2026`), click the TrustRoom icon or the
   TrustRoom entry in the sidebar.
 - Directly: http://localhost:3000/?demo=daniela (also `lukas`, `jana`, `marco`), or http://localhost:3000 to pick.
+- Demo of the sports car: log in as `jana`, pick "Saving for something special", then "A car", e.g. "Sports car",
+  CHF 40'000, saved on Sparkonto.
 - Optional Apertus: `cp trustroom/.env.example trustroom/.env`, set `LLM_API_KEY`, then `docker compose up -d`.
 - Tests: `docker compose run --rm trustroom python -m unittest discover -s tests -v`
 - Start a customer over: in the TrustRoom ⚙ → "Answer the questions again", or delete the `trustroom-data` volume.
@@ -65,13 +90,14 @@ docker compose up -d --build
 
 | Path | What |
 |---|---|
-| `app/insights.py` | All facts: cash flow, categories, money left until payday, goals, asset history, yearly progression, portfolio, mortgage, alerts |
+| `app/insights.py` | All facts: cash flow, categories, money left until payday, goals, asset history, yearly progression, portfolio, mortgage, alerts, and the plan for the customer's own goal (`plan_goal`) |
 | `app/layout.py` | Module registry and layout engine (selection, order, variant, reasons) |
 | `app/adapt.py` | Learning from usage events, suggestions, applying accepted suggestions |
-| `app/profile.py` | Profile model and storage (JSON per customer in `DATA_DIR`, inside the bank) |
-| `app/llm.py` | Apertus: headline and free-text interpretation, with number guard and fallbacks |
-| `app/main.py` | FastAPI: `/api/room`, `/api/onboarding`, `/api/profile`, `/api/events`, `/api/suggestions/{id}`, `/api/narrative` |
-| `web/` | The UI, plain ES modules without a build step: `modules.js` (the 14 modules × 3 variants), `charts.js` (SVG charts), `onboarding.js`, `tracker.js`, `host.js` (e-banking protocol) |
+| `app/profile.py` | Profile model and storage (JSON per customer in `DATA_DIR`, inside the bank), goal validation, the standard view |
+| `app/chat.py` | Chat: intent detection, exact answers from the facts, Apertus with number guard |
+| `app/llm.py` | Apertus: headline and free-text interpretation, number guard, fallbacks |
+| `app/main.py` | FastAPI: `/api/room`, `/api/onboarding`, `/api/profile`, `/api/events`, `/api/suggestions/{id}`, `/api/narrative`, `/api/chat` |
+| `web/` | The UI, plain ES modules without a build step: `simple.js` (traffic-light view), `modules.js` (modules × variants), `dream.js` (goal module), `chat.js`, `charts.js` (SVG charts), `onboarding.js`, `tracker.js`, `host.js` (e-banking protocol) |
 
 The customer is identified by the banking token from the e-banking context: the backend asks the bank API whose
 token it is, so a browser can never read or change another customer's profile.

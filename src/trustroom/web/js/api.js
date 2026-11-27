@@ -26,4 +26,5 @@ export const api = {
   decide: (id, accept) => call("POST", `api/suggestions/${encodeURIComponent(id)}`, { accept }),
   reset: (scope) => call("POST", "api/profile/reset", { scope }),
   narrative: () => call("GET", "api/narrative"),
+  chat: (messages) => call("POST", "api/chat", { messages }),
 };

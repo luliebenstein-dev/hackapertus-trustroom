@@ -8,6 +8,7 @@
 //   widget: () => widget object for POST /dashboards/{id}/widgets (see starter/docs/custom-widgets.md)
 
 import { barChart, CLASS_COLORS, donut, hbars, lineChart, PALETTE, sparkline } from "./charts.js";
+import { dream } from "./dream.js";
 import { chf, day, daysUntil, h, icon, iconEl, month, pct, relDay, short } from "./util.js";
 
 const CREATED_BY = "Adaptive TrustRoom";
@@ -461,4 +462,4 @@ function kpis(ctx) {
   };
 }
 
-export const MODULES = { status, actions, money_left: moneyLeft, upcoming, goals, support, spending, cashflow, networth, yearly, performance, allocation, mortgage, kpis };
+export const MODULES = { status, dream, actions, money_left: moneyLeft, upcoming, goals, support, spending, cashflow, networth, yearly, performance, allocation, mortgage, kpis };
