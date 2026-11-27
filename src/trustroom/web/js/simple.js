@@ -30,7 +30,7 @@ export function renderSimple(ctx) {
   const payday = f.payday
     ? h("section", { class: "sv-block sv-payday", "data-module": "money_left" },
         h("div", { class: "sv-payday-line" },
-          h("span", {}, "Left until payday"),
+          h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "money_left" }), title: "See how this fits together" }, "Left until payday"),
           h("b", { class: ml.after_bills < 0 ? "neg" : "" }, chf(ml.after_bills, { round: true }))),
         h("div", { class: "sv-bar" }, h("div", { style: { width: `${Math.max(Math.min(ml.after_bills / Math.max(ml.balance, 1), 1), 0) * 100}%` } })),
         h("p", { class: "muted small" }, `After all your bills, until ${day(ml.until)} (${ml.days} days).`),
@@ -58,7 +58,7 @@ export function renderSimple(ctx) {
     todo.length
       ? h("ol", { class: "sv-todo" }, todo.map((a) =>
           h("li", { class: `sev-${a.severity}` },
-            h("div", { class: "sv-todo-text" }, h("b", {}, a.title), h("span", {}, a.simple)),
+            h("div", { class: "sv-todo-text" }, h("b", {}, h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "actions", alert: a.id }), title: "See how this fits together" }, a.title)), h("span", {}, a.simple)),
             a.action ? h("button", { class: "btn btn-primary btn-small", onclick: go(a.action.path, "actions") }, a.action.label, iconEl("arrow", 14)) : null)))
       : h("p", { class: "muted" }, "Enjoy your day."));
 

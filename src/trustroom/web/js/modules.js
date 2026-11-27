@@ -99,7 +99,7 @@ function actions(ctx) {
   const go = (a) => { ctx.track("trace", { module: "actions" }); ctx.nav(a.action.path); };
   const row = (a) => h("li", { class: `sev-${a.severity}` },
     h("span", { class: "sev-icon", html: icon(SEVERITY[a.severity].icon, 15) }),
-    h("div", { class: "alert-main" }, h("div", { class: "alert-title" }, a.title), h("div", { class: "muted small" }, a.simple)),
+    h("div", { class: "alert-main" }, h("div", { class: "alert-title" }, h("button", { class: "compose-link", type: "button", "data-compose": JSON.stringify({ piece: "actions", alert: a.id }), title: "See how this fits together" }, a.title)), h("div", { class: "muted small" }, a.simple)),
     a.action ? h("button", { class: "btn btn-ghost btn-small", onclick: () => go(a) }, a.action.label) : null);
   const first = items.slice(0, 3), rest = items.slice(3);
   return {
