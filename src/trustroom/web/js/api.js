@@ -11,9 +11,15 @@ async function call(method, path, body, { keepalive = false, signal } = {}) {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!response.ok) {
-    let message = `${response.status}`;
-    try { message = (await response.json()).detail || message; } catch { /* not JSON */ }
-    throw new Error(message);
+    let message = `${response.status}`, errors = null;
+    try {
+      const detail = (await response.json()).detail;
+      if (detail && typeof detail === "object") { message = detail.message || message; errors = detail.errors || null; }
+      else message = detail || message;
+    } catch { /* not JSON */ }
+    const error = new Error(message);
+    if (errors) error.errors = errors;
+    throw error;
   }
   return response.json();
 }
@@ -30,6 +36,12 @@ export const api = {
   exportProfile: () => call("GET", "api/profile/export"),
   deleteProfile: () => call("DELETE", "api/profile"),
   compose: (request, opts) => call("POST", "api/compose", request, opts),
+  transfers: {
+    options: () => call("GET", "api/transfers/options"),
+    prepare: (fields) => call("POST", "api/transfers/prepare", fields),
+    confirm: (draftId, knowsRecipient) => call("POST", `api/transfers/${encodeURIComponent(draftId)}/confirm`, { knows_recipient: knowsRecipient }),
+    undo: (paymentId) => call("DELETE", `api/transfers/${encodeURIComponent(paymentId)}`),
+  },
   memories: {
     list: () => call("GET", "api/memories"),
     add: (text, source = "you") => call("POST", "api/memories", { text, source }),

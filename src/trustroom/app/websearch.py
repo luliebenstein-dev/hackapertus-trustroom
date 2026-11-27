@@ -29,6 +29,8 @@ from . import llm
 
 SEARCH_URL = os.getenv("SEARCH_URL", "").rstrip("/")
 ENABLED = bool(SEARCH_URL)
+# DuckDuckGo and Google often answer a self-hosted instance with a CAPTCHA; these engines answer reliably.
+ENGINES = os.getenv("SEARCH_ENGINES", "brave,bing,yahoo")
 MAX_RESULTS = 5
 CACHE_SECONDS = 3600
 _cache: dict[tuple[str, str], tuple[float, list[dict]]] = {}
@@ -46,12 +48,33 @@ GENERAL = re.compile(
     r"tax\w*|steuer\w*|leasing|lease|etf|inflation|prämienverbilligung|premium reduction|franchise|krankenkass\w*|"
     r"health insurance|emergency fund|notgroschen|interest rate|zins\w*)\b", re.I)
 
+# A price question ("What does a Porsche 911 GT3 RS cost?", "Ich will auf einen Tesla sparen"): the product's price is
+# general knowledge. Only the product goes out, never who asks or what they have.
+PRICE = re.compile(
+    r"\b(price\w*|preis\w*|kostet|kosten|costs?|how expensive|wie teuer|wie viel kostet|"
+    r"save (?:up )?for|saving (?:up )?for|sparen (?:auf|für)|spare (?:auf|für)|anspar\w*|"
+    r"(?:auf|für) (?:einen|eine|ein|den|die|das)\b.{1,40}\bsparen|want to buy|möchte\b.{1,40}\bkaufen|will\b.{1,40}\bkaufen)\b",
+    re.I)
+
+
+def asks_price(question: str, facts: dict | None = None) -> bool:
+    """A question about what something costs, or the wish to save for a thing that isn't the customer's goal yet."""
+    if not question or not PRICE.search(question):
+        return False
+    dream = ((facts or {}).get("dream") or {}).get("name") or ""
+    explicit = re.search(r"\b(price\w*|preis\w*|kostet|costs?|how expensive|wie teuer|wie viel kostet)\b", question, re.I)
+    return bool(explicit) or not (dream and dream.lower() in question.lower())
+
+
 ROUTER_PROMPT = """You decide whether a customer's question to their bank's assistant needs general, public knowledge
 that is not in their own bank data: Swiss laws and limits, official rates, how a product or rule works.
 
 If it does, reply with ONE web search query of at most 8 words that would find the answer on Swiss sources, written
 in the same language as the question (an English question gets an English query, a German one a German query). The query must contain NO personal data: no amounts, no names of people, no names of their
 accounts, employer or payees, nothing about their situation, only the general topic.
+If they name a product or thing they want to buy or save for (a car model, a watch, a bike, a trip), the query is
+only that product's current price in Switzerland, e.g. "Porsche 911 GT3 RS Preis Schweiz". Keep the model name and
+its model number exactly; nothing about who wants it or why.
 If the answer is only in their own data (their balance, their spending, their payments), reply NONE.
 
 Reply with the query or NONE, nothing else."""
@@ -105,7 +128,16 @@ _NUMBER = re.compile(r"\b\d[\d'’.,]*\b")
 _YEAR = re.compile(r"^(19|20)\d\d$")
 
 
-def sanitize(query: str | None, facts: dict) -> str | None:
+def _own_amounts(facts: dict) -> set[str]:
+    """Whole francs of the customer's own figures (balances, goal, income): never kept as a "model number"."""
+    values = [a.get("balance") for a in facts.get("accounts") or []]
+    values += [(facts.get("dream") or {}).get(k) for k in ("target", "saved", "remaining")]
+    values += [g.get(k) for g in facts.get("goals") or [] for k in ("current", "target")]
+    values += [(facts.get("money_left") or {}).get(k) for k in ("after_bills", "balance")]
+    return {str(int(abs(v))) for v in values if isinstance(v, (int, float))}
+
+
+def sanitize(query: str | None, facts: dict, product: bool = False) -> str | None:
     """The query with everything personal removed, or None if nothing sensible is left."""
     if not query:
         return None
@@ -115,7 +147,15 @@ def sanitize(query: str | None, facts: dict) -> str | None:
         return None
     for pattern in (_IBAN, _EMAIL, _URL, _AMOUNT):
         q = pattern.sub(" ", q)
-    q = _NUMBER.sub(lambda m: m.group(0) if _YEAR.match(m.group(0)) else " ", q)  # years help, amounts don't
+    own = _own_amounts(facts) if product else set()
+
+    def keep(m: re.Match) -> str:
+        n = m.group(0)
+        if _YEAR.match(n):
+            return n  # years help, amounts don't
+        # A product's model number ("Porsche 911", "iPhone 17"): short, without separators, not one of their figures.
+        return n if product and re.fullmatch(r"\d{1,4}", n) and n not in own else " "
+    q = _NUMBER.sub(keep, q)
     for term in personal_terms(facts):
         q = re.sub(r"(?<!\w)" + re.escape(term) + r"(?!\w)", " ", q, flags=re.I)
     q = re.sub(r"[^\w\s\-äöüÄÖÜàéèç.]", " ", q)
@@ -126,7 +166,8 @@ def sanitize(query: str | None, facts: dict) -> str | None:
 
 async def plan_query(question: str, facts: dict) -> str | None:
     """Apertus decides whether to search and writes the query; the code then cleans it (sanitize)."""
-    if not (ENABLED and llm.ENABLED) or not GENERAL.search(question):
+    product = asks_price(question, facts)
+    if not (ENABLED and llm.ENABLED) or not (GENERAL.search(question) or product):
         return None
     try:
         response = await llm._client.chat.completions.create(
@@ -136,7 +177,7 @@ async def plan_query(question: str, facts: dict) -> str | None:
     except Exception as error:  # noqa: BLE001 - no search is always a safe answer
         print(f"search planning failed: {error}", flush=True)
         return None
-    return sanitize(raw, facts)
+    return sanitize(raw, facts, product=product)
 
 
 def _domain(url: str) -> str:
@@ -160,7 +201,7 @@ async def search(query: str, language: str = "en") -> list[dict]:
     try:
         async with httpx.AsyncClient(timeout=8) as client:
             r = await client.get(f"{SEARCH_URL}/search", params={"q": query, "format": "json", "language": language,
-                                                                  "safesearch": 1})
+                                                                  "safesearch": 1, **({"engines": ENGINES} if ENGINES else {})})
             r.raise_for_status()
             items = r.json().get("results") or []
     except Exception as error:  # noqa: BLE001
@@ -197,6 +238,8 @@ WEB_RULES = """
 - Every sentence that uses <web> ends with the number of its source in brackets, e.g. "… is CHF 7'258 [1]."
 - A figure from <web> may be written exactly as it appears in that source, in a sentence that cites it. No other
   figure from the web, no rounding, no figure you remember yourself.
+- The price of a product: quote the prices exactly as a source writes them, with the currency, e.g. "from
+  153.372 CHF to 340.980 CHF [4]". A model number ("911", "GT3", "Model 3") is never a price.
 - Prefer official sources (admin.ch, cantons, SNB). If <web> doesn't answer the question, say so honestly.
 - Never apply <web> to the customer's own accounts, rates or contracts: say nothing about their interest rate, fees
   or conditions unless <figures> shows it. Instead, say where they can check it (e.g. the account details).

@@ -13,6 +13,7 @@ import { dreamHero, THEMES } from "./dream.js";
 import { closeComposition, composeAttr, composeTarget, initComposer, openComposition } from "./composer.js";
 import { addWidget, connect, isEmbedded, logoutStandalone, navigate, standaloneLogin } from "./host.js";
 import { renderMemory } from "./memory.js";
+import { renderPay, resetPay } from "./pay.js";
 import { MODULES } from "./modules.js";
 import { startOnboarding } from "./onboarding.js";
 import { renderSimple } from "./simple.js";
@@ -26,10 +27,11 @@ let room = null; // { profile, layout, standard_layout, facts, suggested, chat_s
 let narrative = null;
 let settingsOpen = params.get("settings") === "1";
 // ?tab=chat|memory and ?section=goal|spending|wealth open a tab or section directly (demos, links).
-let tab = ["chat", "memory"].includes(params.get("tab")) ? params.get("tab") : "room"; // "room" | "chat" | "memory"
+let tab = ["chat", "pay", "memory"].includes(params.get("tab")) ? params.get("tab") : "room"; // "room" | "chat" | "pay" | "memory"
 let section = params.get("section") || "overview";
 let standard = false; // showing the standard (non-personal) view
 let chatEl = null; // kept across renders so the conversation stays
+let payEl = null; // the Pay tab, kept like the chat so a half-filled transfer stays
 // Calm mode (the panic button): a quiet page and gentler chat answers, until the customer leaves it.
 let calm = (() => { try { return sessionStorage.getItem("tr-calm") === "1"; } catch { return false; } })() || params.get("calm") === "1";
 let calmNarrative = null;
@@ -64,8 +66,9 @@ connect({
     context = ctx;
     if (changed) {
       closeComposition();
-      room = null; narrative = null; chatEl = null; tab = "room"; section = "overview"; standard = false;
+      room = null; narrative = null; chatEl = null; payEl = null; tab = "room"; section = "overview"; standard = false;
       resetChat();
+      resetPay();
       load();
     }
   },
@@ -198,9 +201,13 @@ function render() {
     chatEl ||= renderChat({
       firstName: f.customer.first_name, suggestions: room.chat_suggestions || [], llm: room.llm,
       nav: navigate, track: (kind, extra) => track(kind, extra),
-      calm: () => calm, openMemory: () => { tab = "memory"; render(); },
+      calm: () => calm, openMemory: () => { tab = "memory"; render(); }, onSent: afterTransfer,
+      initial: params.get("ask") || null,
     });
     content = [h("div", { class: "view-chat" }, chatEl)];
+  } else if (tab === "pay") {
+    payEl ||= renderPay({ nav: navigate, onSent: afterTransfer });
+    content = [h("div", { class: "view-pay" }, payEl)];
   } else if (tab === "memory") {
     content = [h("div", { class: "view-memory" }, renderMemory({ nav: navigate, llm: room.llm }))];
   } else if (!standard && layout.mode === "simple") {
@@ -243,6 +250,8 @@ function renderNav(layout) {
     }, s.id === "goal" ? goalArt : null))),
     h("div", { class: "nav-group nav-tools" },
       item("Chat", tab === "chat", () => { if (tab !== "chat") { tab = "chat"; settingsOpen = false; render(); } }, iconEl("chat", 15)),
+      item("Pay", tab === "pay", () => { if (tab !== "pay") { tab = "pay"; settingsOpen = false; render(); } },
+        h("span", { class: "ic", html: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4 18-7z"/></svg>' })),
       item("Memory", tab === "memory", () => { if (tab !== "memory") { tab = "memory"; settingsOpen = false; render(); } }, iconEl("memory", 15))));
 }
 
@@ -310,6 +319,11 @@ function renderMore(L) {
 }
 
 // --- Actions -------------------------------------------------------------------------------------
+
+/** A transfer was sent or taken back: balances and upcoming payments changed. Quietly, without re-rendering the tab. */
+function afterTransfer() {
+  api.room(true).then((r) => { room = { ...room, ...r }; }).catch(() => {});
+}
 
 async function refreshLayout(promise, message) {
   try {

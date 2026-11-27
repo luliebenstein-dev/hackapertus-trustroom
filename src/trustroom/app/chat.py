@@ -450,7 +450,8 @@ def _tidy(text: str | None) -> str | None:
     """'CHF {x}' with a value that already says CHF would read 'CHF CHF 125'."""
     if not text:
         return text
-    return re.sub(r"\bCHF\s+CHF\b", "CHF", re.sub(r"\bCHF\s*(\{[a-z0-9_]+\})", r"\1", text))
+    text = re.sub(r"\bCHF\s+CHF\b", "CHF", re.sub(r"\bCHF\s*(\{[a-z0-9_]+\})", r"\1", text))
+    return re.sub(r"(\{[a-z0-9_]+\})\s*CHF\b", r"\1", text)  # "{goal_target} CHF" would read "CHF 44'990 CHF"
 
 
 def figures_in(text: str, slots: number_slots.Slots) -> list[dict]:
@@ -557,7 +558,9 @@ def echo_question(msg: dict, question: str, slots: number_slots.Slots) -> tuple[
     word still counts as made up. Text inside placeholders is never touched."""
     percent = re.search(r"%|percent|prozent|pourcent|per cent", question, re.I)  # "20%" for their "20 percent"
     found = [m.group(0) for m in number_slots._NUMBER_WORD.finditer(question)]
-    found += [t.rstrip(".,") for t in re.findall(r"\d[\d'’.,]*", question)]
+    found += [t.rstrip(".,") for t in re.findall(r"(?<![^\W\d_])\d[\d'’.,]*(?![^\W\d_])", question)]
+    # Names with digits the customer wrote ("GT3", "iPhone17", "3a") are names, not figures: echoed only as a whole.
+    found += re.findall(r"\b(?=\w*\d)(?=\w*[^\W\d_])\w+\b", question)
     found = [x for x in dict.fromkeys(found) if x]
     if not found:
         return msg, slots
@@ -576,7 +579,7 @@ def echo_question(msg: dict, question: str, slots: number_slots.Slots) -> tuple[
         for token in sorted(found, key=len, reverse=True):
             word = token[0].isalpha()
             pattern = (r"\b" + re.escape(token) + r"\b") if word else (
-                r"(?<![\w'’.,])" + re.escape(token) + (r"(?:\s?%)?" if percent else "") + r"(?![\w'’]|[.,]\d)")
+                r"(?<![\w'’.,\[])" + re.escape(token) + (r"(?:\s?%)?" if percent else "") + r"(?![\w'’\]]|[.,]\d)")  # never a citation "[3]"
             text = re.sub(r"\{[^{}]*\}|" + pattern,
                           lambda m: m.group(0) if m.group(0).startswith("{") else "{" + name_for(m.group(0)) + "}",
                           text, flags=re.I if word else 0)
@@ -596,19 +599,32 @@ def _canon(token: str) -> str:
     return t.replace(",", ".")
 
 
+def _canon_money(token: str) -> str:
+    """A price in comparable form, whatever the thousands separator: "153.372 CHF" = "153'372" = "153,372" -> "153372"."""
+    t = re.sub(r"(?i)chf|sfr\.?|fr\.|franken|\.[-–]+$|[-–]+$|\s| |[’']", "", token).rstrip(".")
+    if re.fullmatch(r"\d{1,3}([.,]\d{3})+", t):
+        return re.sub(r"[.,]", "", t)
+    return _canon(t)
+
+
+_SOURCE_MONEY = re.compile(r"(?:CHF|Fr\.|SFr\.?)\s?(\d[\d'’ \u202f.,]*\d|\d)|(\d[\d'’ \u202f.,]*\d|\d)\s?(?:CHF|Fr\.|Franken|\.[-–]{1,2})", re.I)
+_MONEY_AFTER = re.compile(r"\s*(?:CHF|Fr\.|Franken|francs)\b", re.I)
 _WEB_FIGURE = re.compile(r"\{[^{}]*\}|(?:CHF\s?)?\d[\d'’.,]*\d(?:\s?%)?|(?:CHF\s?)?\d(?:\s?%)?")  # "0 %" too
 
 
-def echo_web(msg: dict, results: list[dict] | None, slots: number_slots.Slots) -> tuple[dict, number_slots.Slots]:
+def echo_web(msg: dict, results: list[dict] | None, slots: number_slots.Slots,
+             price: bool = False) -> tuple[dict, number_slots.Slots]:
     """Figures from the web are allowed only if a found source contains them exactly. A sentence that cites a source
     ("… CHF 7'258 [1].") may only use that source's figures; a sentence without a citation gets the number of the
     source its figures come from added at the end (live, Apertus never wrote citations itself). Each figure becomes a
     placeholder of its own (web_1, …), each citation too (src_1 = "[1]"), so the strict checks accept them. Any other
-    figure still counts as made up."""
+    figure still counts as made up. For a price question (price=True) every web figure must be a price in its source."""
     if not results:
         return msg, slots
     texts = {r["n"]: f"{r['title']} {r['snippet']}" for r in results}
     figures = {n: {_canon(x) for x in re.findall(r"\d[\d'’ \u202f.,]*\d|\d", t)} for n, t in texts.items()}
+    # A figure written as a price must be a price in the source too: "Porsche 911" is a model, not "CHF 911".
+    money = {n: {_canon_money(m.group(1) or m.group(2)) for m in _SOURCE_MONEY.finditer(t)} for n, t in texts.items()}
     words = {n: {m.group(0).lower() for m in number_slots._NUMBER_WORD.finditer(t)} for n, t in texts.items()}
     out = dict(slots)
     names: dict[tuple[str, str], str] = {}
@@ -623,20 +639,27 @@ def echo_web(msg: dict, results: list[dict] | None, slots: number_slots.Slots) -
         cited = sorted({int(x) for x in re.findall(r"\[(\d)\]", sentence) if int(x) in texts})
         pool = cited or sorted(texts)  # an explicit citation restricts the figures to that source
         used: set[int] = set()
+        recited: set[int] = set()  # a figure found in another source than the cited one: that source is added
         # A sentence about the customer's own figures ("over the last three months, {out_last_3m_avg}") gets no web
         # citation for a mere number word; only a figure from the web makes it cite a source.
         own = any(not n.startswith((ECHO_PREFIX, WEB_PREFIX, SRC_PREFIX, CALC_PREFIX)) and n in slots
                   for n in number_slots.PLACEHOLDER.findall(sentence))
         cite_words = not own
 
-        def from_source(canon: str, word: bool) -> int | None:
-            return next((n for n in pool if canon in (words[n] if word else figures[n])), None)
+        def from_source(canon: str, word: bool, price: bool = False) -> int | None:
+            return next((n for n in pool if canon in (words[n] if word else money[n] if price else figures[n])), None)
 
         def figure(m: re.Match) -> str:
             token = m.group(0)
             if token.startswith("{"):
                 return token
-            n = from_source(_canon(token), False)
+            as_price = price or token.upper().startswith("CHF") or bool(_MONEY_AFTER.match(m.string, m.end()))
+            canon = _canon_money(token) if as_price else _canon(token)
+            n = from_source(canon, False, as_price)
+            if n is None and cited and price:  # a price from another listing than the cited one: cited correctly instead
+                n = next((k for k in sorted(texts) if canon in money[k]), None)
+                if n is not None:
+                    recited.add(n)
             if n is None:
                 return token
             used.add(n)
@@ -655,8 +678,12 @@ def echo_web(msg: dict, results: list[dict] | None, slots: number_slots.Slots) -
         sentence = _WEB_FIGURE.sub(figure, sentence)
         sentence = number_slots._NUMBER_WORD.sub(word, number_slots.PLACEHOLDER.sub(lambda m: "\x00" + m.group(1) + "\x01", sentence))
         sentence = sentence.replace("\x00", "{").replace("\x01", "}")
-        if used and not cited:  # the source the figures come from, added where the model left it out
-            marks = " ".join("{" + name_for(SRC_PREFIX, f"[{n}]", "A source from the web") + "}" for n in sorted(used))
+        if recited:  # a cited source that holds none of the sentence's figures was the wrong one: it goes
+            for n in set(cited) - used:
+                sentence = sentence.replace(" {" + name_for(SRC_PREFIX, f"[{n}]", "A source from the web") + "}", "")
+        add = sorted(used) if not cited else sorted(recited - set(cited))
+        if add:  # the source the figures come from, added where the model left it out or cited another one
+            marks = " ".join("{" + name_for(SRC_PREFIX, f"[{n}]", "A source from the web") + "}" for n in add)
             body, end = re.match(r"^(.*?)([.!?]*)$", sentence.rstrip(), re.S).groups()
             sentence = f"{body} {marks}{end}"
         return sentence
@@ -973,7 +1000,7 @@ def _prepare(raw: str, base_slots: number_slots.Slots, question: str,
     parsed = parsed | {"key": _tidy(parsed["key"]), "body": _tidy(parsed["body"]), "step": _tidy(parsed["step"])}
     parsed, slots, errors = expand_calcs(parsed, base_slots, question)  # {= a + b} computed by the bank
     parsed, slots = echo_question(parsed, question, slots)  # the customer's own "three months" may be repeated
-    parsed, slots = echo_web(parsed, web, slots)  # a figure from a cited web source, exactly as it stands there
+    parsed, slots = echo_web(parsed, web, slots, price=bool(websearch.PRICE.search(question)))  # a figure from a cited web source, exactly as it stands there
     return parsed, slots, errors
 
 
@@ -1039,12 +1066,14 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
         exact = {"text": None, "links": exact["links"]}  # a period the fixed answer doesn't cover: Apertus with the totals
     # General knowledge (laws, limits, how things work): a web search without any customer data (websearch.py).
     web = None
-    if (intent is None or intent in WEB_FIRST) and websearch.ENABLED and llm.ENABLED and profile.get("ui", {}).get("web_search", True):
+    price = websearch.asks_price(question, f)  # "What does a Porsche 911 GT3 RS cost?": the product's price, from the web
+    if (intent is None or intent in WEB_FIRST or price) and websearch.ENABLED and llm.ENABLED and profile.get("ui", {}).get("web_search", True):
         query = await websearch.plan_query(question, f)
-        found = await websearch.search(query, "de" if NON_ENGLISH.search(question) else "en") if query else []
+        # Swiss prices are on Swiss (German-language) pages, whatever language the customer asks in.
+        found = await websearch.search(query, "de" if price or NON_ENGLISH.search(question) else "en") if query else []
         if found:
             web = {"query": query, "results": found}
-            if intent in WEB_FIRST:
+            if intent in WEB_FIRST or price:
                 exact = {"text": None, "links": exact["links"]}  # the general answer, with their own figures alongside
     if exact["text"]:
         return await _exact_reply(exact, question, intent)
@@ -1103,7 +1132,7 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
             key, body = split_key(text)
             parsed, slots = echo_question({"key": key, "body": body, "step": None, "memories_used": [], "remember": []},
                                           question, slots)
-            parsed, slots = echo_web(parsed, web_results, slots)
+            parsed, slots = echo_web(parsed, web_results, slots, price=bool(websearch.PRICE.search(question)))
         msg, dropped = keep_checked(parsed, slots)
         if msg is None:
             return _message("I can't answer that reliably yet.",

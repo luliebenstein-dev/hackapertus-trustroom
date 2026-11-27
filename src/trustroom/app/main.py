@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, bank, chat, llm, memory, profile as profiles
+from . import adapt, bank, chat, llm, memory, profile as profiles, transfers
 from . import compose as composer
 from .insights import build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
@@ -332,13 +332,78 @@ class Chat(BaseModel):
 
 @app.post("/api/chat")
 async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) -> dict:
-    profile, facts = await _room(_token(authorization))
+    token = _token(authorization)
+    profile, facts = await _room(token)
     if not body.messages:
         raise HTTPException(422, "No message")
+    question = next((m.get("content") for m in reversed(body.messages) if m.get("role") == "user"), "") or ""
+    if transfers.is_request(str(question)[:600]):  # "Überweise 50 an …": a card to check and confirm, nothing is sent
+        return await transfers.from_chat(str(question)[:600], facts, token)
     result = await chat.answer(body.messages, facts, profile, calm=body.calm)
     if result.get("memories_used"):
         profiles.save(profile)  # how often each memory helped, shown in the Memory tab
     return result
+
+
+# --- Transfers: prepared and checked here, sent only on the customer's click (app/transfers.py) ----------
+
+def _transfer_error(error: transfers.TransferError) -> HTTPException:
+    return HTTPException(error.status, {"message": str(error), "errors": error.errors} if error.errors else str(error))
+
+
+@app.get("/api/transfers/options")
+async def transfer_options(authorization: str | None = Header(None)) -> dict:
+    token = _token(authorization)
+    _, facts = await _room(token)
+    return transfers.options(facts, await transfers._context(token))
+
+
+class TransferFields(BaseModel):
+    payee_name: str | None = None
+    payee_iban: str | None = None
+    amount: float | None = None
+    debit_account_id: str | None = None
+    credit_account_id: str | None = None
+    execution_date: str | None = None
+    message: str | None = None
+
+
+@app.post("/api/transfers/prepare")
+async def transfer_prepare(body: TransferFields, authorization: str | None = Header(None)) -> dict:
+    token = _token(authorization)
+    _, facts = await _room(token)
+    try:
+        return await transfers.prepare(body.model_dump(), facts, token)
+    except transfers.TransferError as error:
+        raise _transfer_error(error) from error
+
+
+class TransferConfirm(BaseModel):
+    knows_recipient: bool = False
+
+
+@app.post("/api/transfers/{draft_id}/confirm")
+async def transfer_confirm(draft_id: str, body: TransferConfirm, authorization: str | None = Header(None)) -> dict:
+    token = _token(authorization)
+    _, facts = await _room(token)
+    try:
+        result = await transfers.confirm(draft_id, facts["customer"]["id"], token, body.knows_recipient)
+    except transfers.TransferError as error:
+        raise _transfer_error(error) from error
+    _facts_cache.pop(token, None)  # balances and upcoming payments changed
+    return result
+
+
+@app.delete("/api/transfers/{payment_id}")
+async def transfer_undo(payment_id: str, authorization: str | None = Header(None)) -> dict:
+    token = _token(authorization)
+    _, facts = await _room(token)
+    try:
+        await transfers.undo(payment_id, facts["customer"]["id"], token)
+    except transfers.TransferError as error:
+        raise _transfer_error(error) from error
+    _facts_cache.pop(token, None)
+    return {"ok": True}
 
 
 # --- Memories ------------------------------------------------------------------------------------
