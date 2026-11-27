@@ -13,7 +13,9 @@ customer can never read or change another customer's profile.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 import time
 from datetime import date
 from pathlib import Path
@@ -23,9 +25,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, bank, chat, llm, memory, profile as profiles, transfers
+from . import adapt, amounts, bank, basics_de, chat, goalchat, llm, memory, profile as profiles, purchase, spending, transfers, websearch
 from . import compose as composer
-from .insights import build_facts, plan_goal, status_of, target_alerts
+from .insights import _fmt_chf as _chf, build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -337,12 +339,141 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
     if not body.messages:
         raise HTTPException(422, "No message")
     question = next((m.get("content") for m in reversed(body.messages) if m.get("role") == "user"), "") or ""
+    await _load_rates(token)  # "eine zwanzigtausend Euro Kreuzfahrt": converted at the bank's own rate
+    # The price for a goal we asked about ("Für «X» habe ich keinen Preis gefunden. Nenn mir den Preis …"): "CHF 5'000"
+    if goalchat.pending_price(str(question)[:200], profile):
+        result = await goalchat.complete(str(question)[:200], facts, profile, _account_ids(facts))
+        profiles.save(profile)
+        return result
+    if goalchat.wants_change(str(question)[:600]):  # "Ändere mein Ziel auf …", "Neues Ziel: …": the goal changes at once
+        result = await goalchat.change(str(question)[:600], facts, profile, _account_ids(facts))
+        if result.get("room_changed") or result.get("profile_changed"):
+            profiles.save(profile)
+        return result
     if transfers.is_request(str(question)[:600]):  # "Überweise 50 an …": a card to check and confirm, nothing is sent
         return await transfers.from_chat(str(question)[:600], facts, token)
-    result = await chat.answer(body.messages, facts, profile, calm=body.calm)
+    # Everyday questions in German (Zahltag, Rechnungen, Bin ich okay?, Ziel, …): written in German by the code, instantly.
+    if not body.calm:
+        basic = basics_de.answer(str(question)[:600], facts)
+        if basic:
+            return basic
+    # Spending and income ("Wie viel habe ich im Oktober für Restaurants ausgegeben?"): exact, from the bookings.
+    if spending.wanted(str(question)[:600]) and not purchase.given_price(str(question)[:600]):
+        spent = spending.answer(str(question)[:600], facts)
+        if spent:
+            spent["suggestions"] = spending_suggestions(str(question))
+            return spent
+    # "Was kostet ein Porsche Panamera, kann ich ihn mir leisten, wie spare ich darauf?": prices, affordability and
+    # the plan are computed by the bank (app/purchase.py); if no price is found, the normal chat answers.
+    web_allowed = profile.get("ui", {}).get("web_search", True)
+    if not body.calm and web_allowed and purchase.wanted(str(question)[:600], facts):
+        try:
+            bought = await asyncio.wait_for(purchase.answer(str(question)[:600], facts, profile), ANSWER_SECONDS)
+        except asyncio.TimeoutError:  # too slow: ask for the price, the goal follows from it
+            name = purchase.product_from_question(str(question))
+            bought = goalchat.ask_price(name, profile, (lambda d, e: d) if _german(question) else (lambda d, e: e)) if name else None
+        if bought:
+            if bought.get("profile_changed"):
+                profiles.save(profile)  # the goal waiting for its price
+            return bought
+    # Everything else: Apertus, within the time budget. For a general question the bank searches in parallel
+    # (about a second); if Apertus isn't done in time, the customer gets the sources' own sentences instead.
+    quick = (asyncio.create_task(quick_web_answer(str(question)[:600], facts))
+             if web_allowed and websearch.ENABLED and websearch.worth_asking(str(question)) else None)
+    try:
+        result = await asyncio.wait_for(chat.answer(body.messages, facts, profile, calm=body.calm), ANSWER_SECONDS)
+    except asyncio.TimeoutError:
+        result = {"source": "error"}
+    if result.get("source") == "error":
+        fallback = await quick if quick else None
+        return fallback or no_model_answer(str(question), facts)  # never an error: the sources, or what's certain
+    if quick:
+        quick.cancel()
     if result.get("memories_used"):
         profiles.save(profile)  # how often each memory helped, shown in the Memory tab
     return result
+
+
+_rates_loaded = 0.0
+
+
+async def _load_rates(token: str) -> None:
+    """The bank's monthly FX rates (GET /fx-rates), at most once an hour; without them a fixed fallback rate is used."""
+    global _rates_loaded
+    if time.time() - _rates_loaded < 3600:
+        return
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=3) as http:
+            amounts.set_rates((await bank._get(http, "/fx-rates", token)).get("items", []))
+        _rates_loaded = time.time()
+    except Exception as error:  # noqa: BLE001 - the fallback rates still work
+        print(f"fx rates failed: {error}", flush=True)
+
+
+ANSWER_SECONDS = 8.5  # every chat answer within 10 seconds (loading the accounts takes up to a second)
+_STOP = re.compile(r"\b(was|wie|wo|wann|warum|wer|welche\w*|ist|sind|der|die|das|ein\w*|ich|mir|mich|mein\w*|du|kannst|bitte|"
+                   r"mal|eigentlich|denn|für|von|in|im|zu|zum|zur|und|oder|auf|mit|es|gibt|what|how|where|when|why|who|which|is|are|"
+                   r"the|a|an|i|me|my|you|can|could|please|for|of|in|to|and|or|on|with|do|does|there|much|many|viel|hoch)\b", re.I)
+
+
+async def quick_web_answer(question: str, facts: dict) -> dict | None:
+    """Without Apertus: the bank searches the question's key words (cleaned of everything personal) and shows the
+    sentences of the sources that match them best, word for word, with their source."""
+    words = " ".join(_STOP.sub(" ", re.sub(r"[?!.,;:]", " ", question)).split())
+    query = websearch.sanitize(f"{words} Schweiz" if len(words.split()) < 4 else words, facts)
+    if not query:
+        return None
+    try:
+        results = await asyncio.wait_for(websearch.search(query, "de" if _german(question) else "en"), 6.0)
+    except asyncio.TimeoutError:
+        return None
+    if not results:
+        return None
+    keys = {w.lower() for w in re.findall(r"[^\W\d_]{4,}|\d+", words)}
+    options = list(websearch.quote_options(results).values())
+    scored = sorted(options, key=lambda o: (-sum(k in o["text"].lower() for k in keys), o["n"]))
+    quotes = [o for o in scored if any(k in o["text"].lower() for k in keys)][:3] or scored[:2]
+    if not quotes:
+        return None
+    de = _german(question)
+    return {"key": "Das sagen die Quellen dazu, wörtlich:" if de else "Here is what the sources say, word for word:",
+            "text": ("Eine eigene Zusammenfassung von Apertus hat zu lange gedauert; die Sätze unten stammen direkt aus den Quellen."
+                     if de else "Apertus took too long for its own summary; the sentences below come straight from the sources."),
+            "step": None, "links": [], "source": "facts", "intent": "web_quotes", "quotes": quotes,
+            "web": {"query": query, "sources": [{k: r[k] for k in ("n", "title", "url", "domain")} for r in results]}}
+
+
+def _german(text: str) -> bool:
+    return bool(re.search(r"[äöü]|\b(ich|mich|mir|mein\w*|wie|was|wann|wo|viel|habe|kann|bitte|und|ist|der|die|das)\b", text, re.I))
+
+
+def spending_suggestions(question: str) -> list[str]:
+    if _german(question):
+        return ["Wofür gebe ich am meisten aus?", "Wie viel habe ich diesen Monat ausgegeben?", "Wo kann ich sparen?",
+                "Wie hoch sind meine Fixkosten?"]
+    return ["What do I spend the most on?", "How much did I spend this month?", "Where can I save?", "What are my fixed costs?"]
+
+
+def no_model_answer(question: str, facts: dict) -> dict:
+    """When Apertus doesn't answer in time: no error message, but what the bank knows for sure, and what to ask."""
+    de = _german(question)
+    ml, lines = facts.get("money_left") or {}, []
+    if facts.get("payday") and ml.get("until"):
+        day = date.fromisoformat(ml["until"]).strftime("%d.%m." if de else "%d %b")
+        lines.append(f"Bis zum Zahltag am {day} bleiben nach den Rechnungen {_chf(ml['after_bills'])}." if de else
+                     f"Until payday on {day}, {_chf(ml['after_bills'])} remain after your bills.")
+    open_points = [a for a in facts.get("alerts", []) if a["severity"] in ("urgent", "attention")]
+    if open_points:
+        n = len(open_points)
+        lines.append((f"{n} offene{'r' if n == 1 else ''} Punkt{'' if n == 1 else 'e'}, oben in deiner Übersicht." if de else
+                      f"Open: {open_points[0]['title']}" + (f" (+{n - 1} more)." if n > 1 else ".")))
+    key = ("Darauf habe ich gerade keine Antwort, die ich mit deinen Zahlen belegen kann." if de else
+           "I don't have an answer to that right now that I can back with your figures.")
+    return {"key": key, "text": "\n".join(lines), "step": ("Frag mich gern konkreter, z. B. nach einem Monat, einer Kategorie oder deinem Ziel."
+                                                          if de else "Ask me something more specific, e.g. about a month, a category or your goal."),
+            "links": [], "source": "facts", "intent": "fallback",
+            "suggestions": spending_suggestions(question)[:2] + (["Ändere mein Ziel auf …"] if de else ["Change my goal to …"])}
 
 
 # --- Transfers: prepared and checked here, sent only on the customer's click (app/transfers.py) ----------

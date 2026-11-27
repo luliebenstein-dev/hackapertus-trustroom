@@ -131,6 +131,27 @@ chat it's enough to write it: "Überweise CHF 50 an Max Muster, CH93 0076 2011 6
   payments and can be taken back with **Undo** while pending. Drafts expire after 15 minutes.
 - API: `GET /api/transfers/options`, `POST /api/transfers/prepare`, `POST /api/transfers/{draft}/confirm`,
   `DELETE /api/transfers/{payment}`.
+- A payment far above what the customer ever paid a known company (10×, e.g. CHF 8'516 to a phone provider usually paid
+  CHF 49.90) also asks first: fake invoices in a known company's name are common.
+
+## "What does it cost, can I afford it, how do I save for it?"
+
+"Suche raus, wie viel ein Porsche Panamera kostet, ob ich ihn mir leisten kann und wie ich am besten darauf spare."
+Apertus alone failed at this: the snippets of the top results hold no price, so it filled the gap with a figure of the
+customer's own (the Tesla goal as the Panamera's "list price"). Now the bank does every step with a figure
+(`app/purchase.py`, card in `web/js/purchase.js`):
+
+- **Apertus only writes the query** and fixes typos ("orsche panamera" → "Porsche Panamera"); the code removes
+  everything personal, so only "Porsche Panamera Preis Schweiz" leaves the bank.
+- **Prices from all results of five targeted searches**, read by rules: only results about the product (and its model
+  number), no leasing rates, discounts or trade-in credits; new (the maker's configurator first), shop and used prices
+  told apart. Each price is shown as the quoted sentence with its source.
+- **Can I afford it?** Small things (up to a month of spending) against what is left until payday after the bills and
+  the usual spending; big ones against the money without pillar 3a and a reserve of three months of spending.
+- **How to save:** the goal module's plan for what is missing: today's pace, the plan with the levers from their own
+  spending, and a real listed used one as the faster way; "Set as my goal" with one click.
+- A price the customer names ("Kann ich mir Schuhe für CHF 120 leisten?") is worked out the same way, without search.
+- No price found: an honest answer with the sources and "tell me the price", never a guess.
 
 ## Layout
 

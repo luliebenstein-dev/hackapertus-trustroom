@@ -92,6 +92,15 @@ class SafetyCheckTest(unittest.TestCase):
         r = t.check(body("Wohnbaugenossenschaft Talgut", IBAN_OK, 1640), CTX, [], FACTS)
         self.assertEqual(kinds(r)["changed"], "high")
 
+    def test_fake_invoice_from_a_known_company(self):
+        # live: CHF 8'516.56 to Sunrise GmbH, normally CHF 49.90, almost the whole account
+        history = [{"booking_id": "B1", "amount": -49.9, "counterparty_name": "Sunrise GmbH", "counterparty_iban": IBAN_OK,
+                    "booking_date": "2026-11-16"}]
+        r = t.check(body("Sunrise GmbH", IBAN_OK, 2900), CTX, history, FACTS)
+        self.assertEqual(r["verdict"], "ask")
+        self.assertEqual(kinds(r)["unusual"], "high")
+        self.assertEqual(kinds(r)["everything"], "warn")
+
     def test_small_first_payment_only_noted(self):
         r = t.check(body("Anna Keller", IBAN_OK, 40), CTX, [], FACTS)
         self.assertEqual(r["verdict"], "careful")
