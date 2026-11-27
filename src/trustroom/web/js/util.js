@@ -105,6 +105,7 @@ const ICONS = {
   edit: path("M4 20h4L19 9l-4-4L4 16v4z") + path("M13.5 6.5l4 4"),
   upload: path("M12 16V4") + path("M7 9l5-5 5 5") + path("M4 20h16"),
   memory: path("M9 3a3 3 0 00-3 3 3 3 0 00-2 5 3 3 0 002 5 3 3 0 003 3h1V3H9z") + path("M15 3a3 3 0 013 3 3 3 0 012 5 3 3 0 01-2 5 3 3 0 01-3 3h-1V3h1z"),
+  search: '<circle cx="11" cy="11" r="7"/>' + path("M20 20l-3.6-3.6"),
   chat: path("M21 12a8 8 0 01-11.6 7.1L4 20l1.1-4.4A8 8 0 1121 12z"),
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   phone: path("M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"),

@@ -138,6 +138,7 @@ class ProfilePatch(BaseModel):
     reset_dimension: str | None = None           # back to the customer's own answer
     view_locked: bool | None = None
     large_text: bool | None = None
+    web_search: bool | None = None  # general questions may be looked up on the web (never with customer data)
     consent: bool | None = None
     rhythm: str | None = None
     allocation_target: dict | None = None
@@ -186,6 +187,10 @@ async def patch_profile(body: ProfilePatch, authorization: str | None = Header(N
         profiles.log(profile, "you", "You locked your view." if body.view_locked else "You unlocked your view.")
     if body.large_text is not None:
         profile["ui"]["large_text"] = body.large_text
+    if body.web_search is not None and body.web_search != profile["ui"].get("web_search", True):
+        profile["ui"]["web_search"] = body.web_search
+        profiles.log(profile, "you", "You allowed web search for general questions." if body.web_search
+                     else "You switched web search off.")
     if body.consent is not None:
         profile["consent"]["behavioural_profiling"] = {"granted": body.consent, "at": profiles.now(),
                                                        "text_version": profiles.CONSENT_TEXT_VERSION}

@@ -55,7 +55,8 @@ export function renderChat(opts) {
 
   const sourceLine = (m) => {
     if (m.source === "apertus") {
-      return m.checked ? (m.corrected ? " Apertus · corrected once, figures checked" : " Apertus · figures checked against your data") : " Apertus";
+      const web = m.web?.sources?.length ? " · general facts from the web" : "";
+      return (m.checked ? (m.corrected ? " Apertus · corrected, figures checked" : " Apertus · figures checked against your data") : " Apertus") + web;
     }
     if (m.source === "facts") return m.translated ? " Calculated from your data · translated by Apertus" : " Calculated from your data";
     return "";
@@ -96,6 +97,11 @@ export function renderChat(opts) {
           m.memories_used.map((mem) => h("button", { class: "mem-chip", type: "button", title: "Open your memories", onclick: () => opts.openMemory?.() }, mem.text))) : null,
         m.links?.length ? h("div", { class: "bubble-links" }, m.links.map((l) =>
           h("button", { class: "btn btn-ghost btn-small", onclick: () => { opts.track("trace", { module: "chat" }); opts.nav(l.path); } }, iconEl("list", 14), l.label))) : null,
+        m.web?.sources?.length ? h("div", { class: "bubble-web" },
+          h("div", { class: "web-query" }, iconEl("search", 13), " Searched the web for ", h("b", {}, `“${m.web.query}”`),
+            h("span", { class: "muted" }, " · nothing personal was sent")),
+          h("ol", { class: "web-sources" }, m.web.sources.map((s) => h("li", { value: s.n },
+            h("a", { href: s.url, target: "_blank", rel: "noopener noreferrer" }, s.title), h("span", { class: "muted" }, ` · ${s.domain}`))))) : null,
         rememberBox(m),
         m.note ? h("div", { class: "bubble-note" }, m.note) : null,
         h("div", { class: "bubble-source" }, iconEl("shield", 12), sourceLine(m)));

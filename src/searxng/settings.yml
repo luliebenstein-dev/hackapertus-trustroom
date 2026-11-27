@@ -1,0 +1,18 @@
+# Self-hosted search for the TrustRoom (SearXNG, open source). Only reachable inside the Docker network.
+# The TrustRoom sends it general questions only, never customer data (app/websearch.py removes amounts, names,
+# accounts and payees before a query leaves the bank).
+use_default_settings: true
+general:
+  instance_name: "TrustRoom search"
+server:
+  secret_key: "80ce28c79203cf9beea2cbcf99e6c4f855841c1da360539f"
+  limiter: false
+  image_proxy: false
+  public_instance: false
+search:
+  safe_search: 1
+  formats:
+    - html
+    - json
+outgoing:
+  request_timeout: 4.0
