@@ -33,6 +33,10 @@ from .insights import _d, _fmt_chf, plan_goal
 
 CACHE_SECONDS = 24 * 3600
 _cache: dict[str, tuple[float, list[dict]]] = {}
+# Time budget: an answer within 10 seconds. The searches run in parallel (about 1 s each); what isn't back after
+# SEARCH_SECONDS is left out. Apertus only names the product if the rules can't, and gets ROUTER_SECONDS for it.
+SEARCH_SECONDS = 5.0
+ROUTER_SECONDS = 3.5
 
 _THOUSANDS = r"\d{1,3}(?:[’'.,\s]\d{3})+"
 _PRICE = re.compile(
@@ -85,11 +89,35 @@ def _span(months: int, de: bool, after_in: bool = True) -> str:
     return f"{text} {('Jahren' if after_in else 'Jahre') if de else 'years'}"
 
 
+_MULT = {"k": 1e3, "tsd": 1e3, "tausend": 1e3, "thousand": 1e3, "mio": 1e6, "million": 1e6, "millionen": 1e6}
+_UNIT = r"(k|tsd\.?|tausend|thousand|mio\.?|millionen|million)"
+_NOT_MONEY = r"(?!\s*(?:monat\w*|jahr\w*|tag\w*|woche\w*|person\w*|leute|stück|km|%|mal|minute\w*|stunde\w*|month\w*|year\w*|day\w*|week\w*|people|times|ps|kw)\b)"
+# A bare amount the customer names: "für 150000", "um 150'000", "Preis: 20000", "150k", "1.5 Mio" (no "CHF" needed)
+_BARE = re.compile(r"\b(?:für|um|zu|zum preis von|for|at|kostet|kosten|costs?|preis|price|betrag|amount|budget|von|of)\s*[:=]?\s*"
+                   r"(?:ca\.?|circa|etwa|ungefähr|rund|about|around)?\s*(\d{1,3}(?:[’']\d{3})+|\d{2,9})(?:[.,](\d{1,2}))?\s*"
+                   + _UNIT + r"?\b" + _NOT_MONEY, re.I)
+_SHORT = re.compile(r"(?<![\w.,'’])(\d{1,4}(?:[.,]\d{1,2})?)\s*" + _UNIT + r"(?!\w)", re.I)
+
+
+def _bare_price(text: str) -> float | None:
+    m = _BARE.search(text)
+    if m:
+        value = (_value(m.group(1)) or 0) + (int(m.group(2)) / 10 ** len(m.group(2)) if m.group(2) else 0)
+        value *= _MULT.get((m.group(3) or "").lower().rstrip("."), 1)
+        return value if value >= 10 else None
+    m = _SHORT.search(text)
+    if m:
+        value = float(m.group(1).replace(",", ".")) * _MULT[m.group(2).lower().rstrip(".")]
+        return value if value >= 10 else None
+    return None
+
+
 def given_price(question: str) -> float | None:
-    """A price the customer names themselves ("Can I afford a CHF 80 dinner?")."""
+    """A price the customer names themselves ("Can I afford a CHF 80 dinner?", "Ziel: Porsche für 150000", "150k")."""
     m = re.search(r"(?:CHF|SFr\.?|Fr\.)\s?(\d[\d’'.,]*\d|\d)|(\d[\d’'.,]*\d|\d)(?:\.[-–]+)?\s?(?:CHF|Franken|Fr\b)", question, re.I)
     if not m:
-        return None
+        bare = _bare_price(question)
+        return round(bare, 2) if bare else None
     raw = (m.group(1) or m.group(2)).rstrip(".,")
     dec = re.search(r"[.,](\d{1,2})$", raw)  # "129.90", "25000.5": cents; "1.250" or "17.000" are thousands
     value = (_value(raw[:dec.start()]) or 0) + int(dec.group(1)) / 10 ** len(dec.group(1)) if dec else _value(raw)
@@ -111,16 +139,60 @@ def product_of(query: str | None, question: str) -> str | None:
     if not query:
         return None
     name = " ".join(_QUERY_NOISE.sub(" ", query).split()).strip(" -")
-    words = re.findall(r"[^\W\d_]{4,}", name)
-    if not words or not any(w.lower() in question.lower() for w in words):
+    words = re.findall(r"[^\W\d_]{3,}|\b[^\W\d_]+\d+\w*\b", name)  # "BMW", "X5", "Q7" count too
+    q = question.lower()
+    if not words or not any(w.lower() in q or w.lower()[1:] in q for w in words):  # "orsche" for "Porsche"
         return None
     return name[:60]
 
 
+# The product, straight from the question (no model needed): "Was kostet ein BMW X5?", "wie viel ein Porsche Panamera
+# kostet", "Kann ich mir einen Porsche Macan leisten?", "How much is a Rolex Submariner?", "auf eine Vespa sparen".
+_PRODUCT_PATTERNS = [
+    r"\b(?:was|wie ?viel|wieviel)\s+kostet\s+(?:denn\s+|eigentlich\s+|so\s+)?(?:ein|eine|einen|der|die|das|den)?\s*(?P<p>.+)",
+    r"\bwie ?viel\s+(?:ein|eine|einen|der|die|das|den)\s+(?P<p>.+?)\s+kostet\b",
+    r"\b(?:preis|neupreis|price)\s+(?:von|für|eines|einer|of|for)?\s*(?:ein|eine|einen|der|die|das|dem|den|a|an|the)?\s*(?P<p>.+)",
+    r"\b(?:kann ich mir|leisten kann ich mir)\s+(?:ein|eine|einen|den|die|das)\s+(?P<p>.+?)\s+leisten\b",
+    r"\b(?:can i afford|could i afford|afford)\s+(?:a|an|the)?\s*(?P<p>.+)",
+    r"\bhow much (?:is|are|does|do|would)\s+(?:a|an|the)?\s*(?P<p>.+?)(?:\s+cost)?\b(?=[?.!,]|$|\s+and\b)",
+    r"\b(?:auf|für)\s+(?:ein|eine|einen|den|die|das)\s+(?P<p>.+?)\s+(?:zu\s+)?spar\w*",
+    r"\bsave (?:up )?for\s+(?:a|an|the)\s+(?P<p>.+)",
+    r"\b(?:ich will|ich möchte|i want)\s+(?:mir\s+)?(?:ein|eine|einen|a|an)\s+(?P<p>.+?)\s+(?:kaufen|buy|haben)\b",
+]
+_PRODUCT_END = re.compile(r"\s*(?:[?!.,;]|\b(?:und|oder|ob|wenn|kostet|kosten|leisten|in der schweiz|neu|gebraucht|ungefähr|"
+                          r"etwa|aktuell|heute|jetzt|cost|costs|and|or|if|in switzerland|new|used|today|now|für mich|for me|bitte|please)\b).*$", re.I)
+
+
+def product_from_question(question: str) -> str | None:
+    for pattern in _PRODUCT_PATTERNS:
+        m = re.search(pattern, question, re.I)
+        if not m:
+            continue
+        name = _PRODUCT_END.sub("", m.group("p")).strip(" -\"'«»“”")
+        name = re.sub(r"^(?:ein|eine|einen|der|die|das|den|a|an|the|neue[nrs]?|new)\s+", "", name, flags=re.I)
+        words = name.split()
+        if 1 <= len(words) <= 5 and re.search(r"[^\W\d_]{2,}", name) and not re.match(r"(?:mich|mir|mein\w*|my|me|it|es|das)\b", name, re.I):
+            return " ".join(w if any(c.isupper() for c in w) or any(c.isdigit() for c in w) else w.capitalize() for w in words)
+    return None
+
+
+def canonical(product: str, results: list[dict]) -> str:
+    """The product's name as the sources write it: "Orsche Panamera" (a typo) -> "Porsche Panamera", "Bmw X5" -> "BMW X5"."""
+    titles = " ".join(r["title"] for r in results[:12])
+    out = []
+    for word in product.split():
+        key = word.lower()
+        hits = re.findall(r"\b(\w*" + re.escape(key) + r")\b", titles, re.I)
+        hits = [h for h in hits if len(h) - len(key) <= 1]  # the word itself, or with one letter missing in front
+        out.append(max(set(hits), key=hits.count) if hits else word)
+    return " ".join(out)
+
+
 def _tokens(product: str) -> list[str]:
     """What a result must contain to be about this product: its specific words and its model number."""
-    words = [w.lower() for w in re.findall(r"[^\W\d_]{4,}", product) if w.lower() not in _GENERIC]
-    return words + re.findall(r"\b\d{1,4}\b", product)
+    words = [w.lower() for w in re.findall(r"[^\W\d_]{3,}", product) if w.lower() not in _GENERIC]
+    models = [w.lower() for w in re.findall(r"\b[^\W\d_]+\d+\w*\b", product)]  # "X5", "Q7", "GT3"
+    return words + models + re.findall(r"\b\d{1,4}\b", product)
 
 
 async def _search_all(query: str) -> list[dict]:
@@ -129,7 +201,7 @@ async def _search_all(query: str) -> list[dict]:
     if hit and time.time() - hit[0] < CACHE_SECONDS:
         return hit[1]
     try:
-        async with httpx.AsyncClient(timeout=12) as client:
+        async with httpx.AsyncClient(timeout=SEARCH_SECONDS) as client:
             r = await client.get(f"{websearch.SEARCH_URL}/search",
                                  params={"q": query, "format": "json", "language": "de-CH", "safesearch": 1})
             r.raise_for_status()
@@ -202,9 +274,13 @@ def _queries(product: str) -> list[str]:
 
 
 async def _results(product: str) -> list[dict]:
-    batches = await asyncio.gather(*[_search_all(q) for q in _queries(product)])
+    """All results of the searches that are back within SEARCH_SECONDS (a slow one doesn't hold up the answer)."""
+    tasks = [asyncio.create_task(_search_all(q)) for q in _queries(product)]
+    done, pending = await asyncio.wait(tasks, timeout=SEARCH_SECONDS + 0.5)
+    for t in pending:
+        t.cancel()
     results, urls = [], set()
-    for batch in batches:
+    for batch in [t.result() for t in tasks if t in done and not t.exception()]:
         for r in batch:
             if r["url"] not in urls:
                 urls.add(r["url"])
@@ -285,8 +361,14 @@ async def answer(question: str, facts: dict, profile: dict) -> dict | None:
     if given:
         return _answer(question, facts, profile, T, de, T("Dein Kauf", "Your purchase"),
                        {"value": given, "kind": "given", "n": None, "text": ""}, None, None, [], [], None)
-    query = await websearch.plan_query(question, facts)
-    product = product_of(query, question)
+    # The product from the question by rules (instant); Apertus only if the rules find none, and at most 4 seconds.
+    product = product_from_question(question)
+    if not product:
+        try:
+            query = await asyncio.wait_for(websearch.plan_query(question, facts), ROUTER_SECONDS)
+        except asyncio.TimeoutError:
+            query = None
+        product = product_of(query, question)
     if not product:
         return None
     clean = websearch.sanitize(f"{product} Preis Schweiz", facts, product=True)
@@ -294,6 +376,8 @@ async def answer(question: str, facts: dict, profile: dict) -> dict | None:
         return None
     product = product_of(clean, question) or product
     results = await _results(product)
+    product = canonical(product, results)  # "orsche panamera" -> "Porsche Panamera", as the sources write it
+    clean = websearch.sanitize(f"{product} Preis Schweiz", facts, product=True) or clean
     prices = extract(product, results)
 
     if not prices:  # honest: searched, no price in the results. Never a guess, never a figure of their own.

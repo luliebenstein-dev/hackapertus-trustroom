@@ -89,5 +89,35 @@ class RecogniseTest(unittest.TestCase):
         self.assertIsNone(p.product_of(None, q))
 
 
+class FastTest(unittest.TestCase):
+    """Without Apertus: the product from the question, the amount the customer names, the name as the sources write it."""
+
+    def test_product_from_the_question(self):
+        cases = {"Was kostet ein BMW X5?": "BMW X5",  # live 90 s via Apertus, because "BMW" was too short a word
+                 "suche raus wie viel ein orsche panamera kostet und ob ich ihn mir leisten kann": "Orsche Panamera",
+                 "Kann ich mir einen Porsche Macan leisten?": "Porsche Macan",
+                 "Was kostet ein iPhone 17 Pro und kann ich es mir leisten?": "iPhone 17 Pro",
+                 "How much is a Rolex Submariner?": "Rolex Submariner",
+                 "Ich will auf eine Vespa sparen": "Vespa"}
+        for question, product in cases.items():
+            self.assertEqual(p.product_from_question(question), product, question)
+        self.assertIsNone(p.product_from_question("Wie viel habe ich diesen Monat ausgegeben?"))
+
+    def test_typos_are_fixed_from_the_sources(self):
+        results = [{"title": "Porsche Panamera kaufen - AutoScout24", "text": "", "url": "https://x"},
+                   {"title": "Model Overview Panamera | Porsche", "text": "", "url": "https://y"}]
+        self.assertEqual(p.canonical("Orsche Panamera", results), "Porsche Panamera")
+        self.assertEqual(p.canonical("Bmw X5", [{"title": "BMW X5 Neuwagen", "text": "", "url": "https://z"}]), "BMW X5")
+
+    def test_named_amounts_without_chf(self):
+        cases = {"Ändere mein Ziel auf einen Porsche für 150000": 150000, "Neues Ziel: Segelboot um 80k": 80000,
+                 "Kann ich mir ein Auto für 30'000 leisten?": 30000, "Preis: 2500": 2500, "eine Weltreise für 1.5 Mio": 1500000,
+                 "Ziel: E-Bike, kostet etwa 3500": 3500}
+        for text, value in cases.items():
+            self.assertEqual(p.given_price(text), value, text)
+        for text in ["Porsche 911 GT3 RS", "für 3 Monate", "in 12 Monaten", "Mein Ziel sind 10000 Bigmacs"]:
+            self.assertIsNone(p.given_price(text), text)  # model numbers, durations and counts aren't prices
+
+
 if __name__ == "__main__":
     unittest.main()

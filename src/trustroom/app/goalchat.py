@@ -12,6 +12,7 @@ The answer says what changed and when it's reached with the plan; the room updat
 
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from datetime import date
@@ -56,7 +57,11 @@ _QUANTITY = re.compile(r"^(\d{1,3}(?:[’'.,]\d{3})+|\d{2,7})\s+(?:x\s+|mal\s+|s
 _REMOVE = re.compile(r"\b(?:lösch\w*|loesch\w*|entfern\w*|remove|delete|clear)\b.{0,20}\b" + _GOAL + r"\b|\b"
                      + _GOAL + r"\b.{0,15}\b(?:löschen|entfernen|remove|delete)\b|\bkein (?:spar)?ziel mehr\b|\bno goal\b", re.I)
 _AMOUNT = re.compile(r"\s*(?:für|for|um|zu|at|à|mit|with|von|of)?\s*(?:CHF|SFr\.?|Fr\.)\s?\d[\d’'.,]*(?:\.[-–]+)?"
-                     r"|\s*(?:für|for|um|zu|at|mit|with|von|of)?\s*\d[\d’'.,]*(?:\.[-–]+)?\s?(?:CHF|Franken|Fr\b\.?)", re.I)
+                     r"|\s*(?:für|for|um|zu|at|mit|with|von|of)?\s*\d[\d’'.,]*(?:\.[-–]+)?\s?(?:CHF|Franken|Fr\b\.?)"
+                     # without "CHF": "für 150000", "um 150'000", "Preis: 20000", "150k", "1.5 Mio"
+                     r"|\s*\b(?:für|um|zu|for|at|kostet|kosten|costs?|preis|price|betrag|amount|budget)\s*[:=]?\s*"
+                     r"(?:ca\.?|circa|etwa|ungefähr|rund|about|around)?\s*\d[\d’'.,]*\s*(?:k|tsd\.?|tausend|thousand|mio\.?|millionen|million)?\b"
+                     r"|\s*(?<![\w.,'’])\d{1,4}(?:[.,]\d{1,2})?\s*(?:k|tsd\.?|tausend|thousand|mio\.?|millionen|million)(?!\w)", re.I)
 _DATE = re.compile(r"\s*\b(?:bis|by|until|till|in)\s+(?:(?P<month>[A-Za-zäÄ]+|\d{1,2})[\s./]+)?(?P<year>20\d\d)\b", re.I)
 _ARTICLE = re.compile(r"^(?:ein|eine|einen|einem|einer|a|an|the|den|die|das|der|dem|mein|meine|meinen|my|neue[nrs]?|new)\s+", re.I)
 _TAIL = re.compile(r"\s*(?:\b(?:sparen|spare|zu sparen|ändern|setzen|haben|kaufen|save|saving|bitte|please|jetzt|now|"
@@ -115,6 +120,7 @@ def parse(text: str) -> dict:
 
 
 PENDING_SECONDS = 30 * 60
+LOOKUP_SECONDS = 8.0  # the price lookup gets at most this long; the answer must be there within 10 seconds
 # Only a price, as an answer to "Wie viel kostet es?": "CHF 5'000", "ca. 5000", "Er kostet 4'500 Franken", "about 300"
 _ONLY_PRICE = re.compile(r"^\s*(?:(?:es|er|sie|das|der|die|it|that)\s+)?(?:(?:kostet|kosten|ist|sind|wäre|liegt bei|costs?|is|it'?s|"
                          r"ca\.?|circa|zirka|etwa|ungefähr|rund|um die|about|around|approx\.?|so)\s+)*"
@@ -186,13 +192,16 @@ async def change(text: str, facts: dict, profile: dict, account_ids: set[str]) -
         return reply(T("Worauf möchtest du sparen?", "What would you like to save for?"),
                      T("Schreib z. B. «Neues Ziel: E-Bike für CHF 3'000».", "Write e.g. “New goal: e-bike for CHF 3,000”."))
     amount, source, web, quotes, unit = want["amount"], "given", None, [], None
-    if not amount and want["name"]:
+    if not amount and want["name"]:  # a price they name is taken as it is; only without one does the bank look it up
         qty, item = want.get("quantity"), want.get("item")
-        if qty and item:  # "10000 Bigmacs": the price of one, times the count
-            single = re.sub(r"(?<=[a-zäöü]{3})(?:s|e|en)$", "", item) if not item.lower().endswith("ss") else item
-            found = await look_up(single, text, facts, min_value=0.5) or await look_up(item, text, facts, min_value=0.5)
-        else:
-            found = await look_up(want["name"], text, facts)
+        try:
+            if qty and item:  # "10000 Bigmacs": the price of one, times the count
+                single = re.sub(r"(?<=[a-zäöü]{3})(?:s|e|en)$", "", item) if not item.lower().endswith("ss") else item
+                found = await asyncio.wait_for(look_up(single, text, facts, min_value=0.5), LOOKUP_SECONDS)
+            else:
+                found = await asyncio.wait_for(look_up(want["name"], text, facts), LOOKUP_SECONDS)
+        except asyncio.TimeoutError:
+            found = None  # too slow: ask for the price instead of waiting
         if found:
             anchor, query = found
             unit = anchor["value"] if qty and item else None

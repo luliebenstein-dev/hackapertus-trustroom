@@ -13,6 +13,7 @@ customer can never read or change another customer's profile.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
@@ -24,7 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, bank, basics_de, chat, goalchat, llm, memory, profile as profiles, purchase, spending, transfers
+from . import adapt, bank, basics_de, chat, goalchat, llm, memory, profile as profiles, purchase, spending, transfers, websearch
 from . import compose as composer
 from .insights import _fmt_chf as _chf, build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
@@ -363,18 +364,66 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
             return spent
     # "Was kostet ein Porsche Panamera, kann ich ihn mir leisten, wie spare ich darauf?": prices, affordability and
     # the plan are computed by the bank (app/purchase.py); if no price is found, the normal chat answers.
-    if not body.calm and profile.get("ui", {}).get("web_search", True) and purchase.wanted(str(question)[:600], facts):
-        bought = await purchase.answer(str(question)[:600], facts, profile)
+    web_allowed = profile.get("ui", {}).get("web_search", True)
+    if not body.calm and web_allowed and purchase.wanted(str(question)[:600], facts):
+        try:
+            bought = await asyncio.wait_for(purchase.answer(str(question)[:600], facts, profile), ANSWER_SECONDS)
+        except asyncio.TimeoutError:  # too slow: ask for the price, the goal follows from it
+            name = purchase.product_from_question(str(question))
+            bought = goalchat.ask_price(name, profile, (lambda d, e: d) if _german(question) else (lambda d, e: e)) if name else None
         if bought:
             if bought.get("profile_changed"):
                 profiles.save(profile)  # the goal waiting for its price
             return bought
-    result = await chat.answer(body.messages, facts, profile, calm=body.calm)
+    # Everything else: Apertus, within the time budget. For a general question the bank searches in parallel
+    # (about a second); if Apertus isn't done in time, the customer gets the sources' own sentences instead.
+    quick = (asyncio.create_task(quick_web_answer(str(question)[:600], facts))
+             if web_allowed and websearch.ENABLED and websearch.worth_asking(str(question)) else None)
+    try:
+        result = await asyncio.wait_for(chat.answer(body.messages, facts, profile, calm=body.calm), ANSWER_SECONDS)
+    except asyncio.TimeoutError:
+        result = {"source": "error"}
     if result.get("source") == "error":
-        return no_model_answer(str(question), facts)  # Apertus didn't answer (in time): never an error, what's certain
+        fallback = await quick if quick else None
+        return fallback or no_model_answer(str(question), facts)  # never an error: the sources, or what's certain
+    if quick:
+        quick.cancel()
     if result.get("memories_used"):
         profiles.save(profile)  # how often each memory helped, shown in the Memory tab
     return result
+
+
+ANSWER_SECONDS = 8.5  # every chat answer within 10 seconds (loading the accounts takes up to a second)
+_STOP = re.compile(r"\b(was|wie|wo|wann|warum|wer|welche\w*|ist|sind|der|die|das|ein\w*|ich|mir|mich|mein\w*|du|kannst|bitte|"
+                   r"mal|eigentlich|denn|für|von|in|im|zu|zum|zur|und|oder|auf|mit|es|gibt|what|how|where|when|why|who|which|is|are|"
+                   r"the|a|an|i|me|my|you|can|could|please|for|of|in|to|and|or|on|with|do|does|there|much|many|viel|hoch)\b", re.I)
+
+
+async def quick_web_answer(question: str, facts: dict) -> dict | None:
+    """Without Apertus: the bank searches the question's key words (cleaned of everything personal) and shows the
+    sentences of the sources that match them best, word for word, with their source."""
+    words = " ".join(_STOP.sub(" ", re.sub(r"[?!.,;:]", " ", question)).split())
+    query = websearch.sanitize(f"{words} Schweiz" if len(words.split()) < 4 else words, facts)
+    if not query:
+        return None
+    try:
+        results = await asyncio.wait_for(websearch.search(query, "de" if _german(question) else "en"), 6.0)
+    except asyncio.TimeoutError:
+        return None
+    if not results:
+        return None
+    keys = {w.lower() for w in re.findall(r"[^\W\d_]{4,}|\d+", words)}
+    options = list(websearch.quote_options(results).values())
+    scored = sorted(options, key=lambda o: (-sum(k in o["text"].lower() for k in keys), o["n"]))
+    quotes = [o for o in scored if any(k in o["text"].lower() for k in keys)][:3] or scored[:2]
+    if not quotes:
+        return None
+    de = _german(question)
+    return {"key": "Das sagen die Quellen dazu, wörtlich:" if de else "Here is what the sources say, word for word:",
+            "text": ("Eine eigene Zusammenfassung von Apertus hat zu lange gedauert; die Sätze unten stammen direkt aus den Quellen."
+                     if de else "Apertus took too long for its own summary; the sentences below come straight from the sources."),
+            "step": None, "links": [], "source": "facts", "intent": "web_quotes", "quotes": quotes,
+            "web": {"query": query, "sources": [{k: r[k] for k in ("n", "title", "url", "domain")} for r in results]}}
 
 
 def _german(text: str) -> bool:
