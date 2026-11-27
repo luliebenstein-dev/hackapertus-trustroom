@@ -147,7 +147,7 @@ class Headline(unittest.TestCase):
                                      "After your bills, {left_until_payday} remain until {payday}."))
         self.assertEqual(out["source"], "apertus")
         self.assertIn("CHF 1'482 remain until Fri 25 Dec.", out["text"])
-        self.assertTrue(out["text"].startswith("Hi Test. First: "))
+        self.assertTrue(out["text"].startswith("First: "))  # a greeting is removed: the headline never greets
 
     def test_figure_written_by_the_model_falls_back(self):
         template = llm.template_headline(self.f, "reassuring")

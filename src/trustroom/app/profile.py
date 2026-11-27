@@ -275,6 +275,13 @@ def reset_dimension(profile: dict, name: str) -> None:
     log(profile, "you", f"You reset “{DIMENSION_LABELS[name]}” to your own answer.")
 
 
+def carry_over(old: dict, fresh: dict) -> dict:
+    """Answering the questions again changes the view, but keeps the history and the customer's memories."""
+    for key, empty in (("log", []), ("memories", []), ("memory_edits", {}), ("memory_usage", {})):
+        fresh[key] = old.get(key) or empty
+    return fresh
+
+
 def log(profile: dict, kind: str, text: str) -> None:
     profile["log"] = ([{"at": now(), "kind": kind, "text": text}] + profile.get("log", []))[:60]
 

@@ -402,7 +402,10 @@ class Chat(unittest.TestCase):
     @unittest.skipIf(llm.ENABLED, "runs without a model")
     def test_answer_without_model(self):
         r = asyncio.run(chat.answer([{"role": "user", "content": "What's due next week?"}], self.f, {"tone": "factual"}))
-        self.assertEqual((r["source"], r["intent"], r["text"]), ("facts", "bills", chat.exact_answer("bills", self.f)["text"]))
+        # The message format: the exact answer's first line is the bold key, the rest explains it.
+        key, body = chat.split_key(chat.exact_answer("bills", self.f)["text"])
+        self.assertEqual((r["source"], r["intent"], r["key"], r["text"]), ("facts", "bills", key, body))
+        self.assertTrue(key.startswith("Coming up in the next 30 days"))
         r = asyncio.run(chat.answer([{"role": "user", "content": "Tell me a joke"}], self.f, {"tone": "factual"}))
         self.assertEqual((r["source"], r["intent"]), ("facts", None))
         self.assertTrue(r["suggestions"])
@@ -569,7 +572,87 @@ class ChatGuardrails(unittest.TestCase):
         f = build_facts(raw_customer(), TODAY)
         r = asyncio.run(chat.answer([{"role": "user", "content": "Should I buy more stocks?"}], f, new_profile("X")))
         self.assertEqual(r["intent"], "advice")
-        self.assertIn("investment advice", r["text"])
+        self.assertIn("investment advice", r["key"])  # the bold key says it first
+
+    def test_message_format_parsing(self):
+        good = chat._parse('Sure! {"key": "Yes, but keep it small.", "body": "Little is left.", "step": null, '
+                           '"memories_used": ["m-1"], "remember": ["Wants a jacket for Lina."]}')
+        self.assertEqual((good["key"], good["step"], good["memories_used"]), ("Yes, but keep it small.", None, ["m-1"]))
+        self.assertIsNone(chat._parse("Just plain text, no JSON."))
+        self.assertIsNone(chat._parse('{"body": "no key"}'))
+        self.assertEqual(chat.split_key("One. Two. Three."), ("One.", "Two. Three."))
+
+    def test_chat_slots_put_the_right_figure_in(self):
+        f = build_facts(raw_customer(), TODAY)
+        slots = chat.chat_slots(f, "A jacket for 80 francs?")
+        month = [m for m in f["months"] if not m["partial"]][-1]
+        key = f"kept_{month['month'].replace('-', '_')}"
+        self.assertIn(key, slots)
+        filled = chat._fill({"key": f"You kept {{{key}}}.", "body": "Jacket: {asked_1}.", "step": None,
+                             "memories_used": [], "remember": []}, slots)
+        self.assertIn(slots[key].value, filled["key"])
+        self.assertIn("80", filled["body"])
+        # A figure written directly, or an unknown placeholder, is rejected (the correction round follows).
+        self.assertIsNone(chat._fill({"key": "You kept CHF 999.", "body": "", "step": None}, slots))
+        self.assertIsNone(chat._fill({"key": "You kept {made_up}.", "body": "", "step": None}, slots))
+
+    def test_a_total_cannot_be_called_a_daily_amount(self):
+        f = build_facts(raw_customer(), TODAY)
+        slots = chat.chat_slots(f, "A jacket for 80 francs?")
+        wrong = {"key": "Only {left_after_asked_1} per day.", "body": "", "step": None}
+        right = {"key": "Only {per_day_after_asked_1} per day.", "body": "", "step": None}
+        self.assertIsNotNone(chat.unit_mismatch(wrong, slots))
+        self.assertIsNone(chat._fill(wrong, slots))
+        self.assertIsNone(chat.unit_mismatch(right, slots))
+        self.assertIsNotNone(chat._fill(right, slots))
+
+    def test_parse_tolerates_line_breaks_and_broken_json(self):
+        newline = chat._parse('{"key": "Ja, knapp.", "body": "Erste Zeile.\nZweite Zeile.", "step": null}')
+        self.assertEqual(newline["body"], "Erste Zeile. Zweite Zeile.")
+        broken = chat._parse('{"key": "Yes, it fits.", "body": "Well above "usual".", "step": "Enjoy it." "remember": []}')
+        self.assertEqual(broken["key"], "Yes, it fits.")
+        self.assertEqual(broken["step"], "Enjoy it.")
+
+    def test_correction_names_the_loose_figures(self):
+        f = build_facts(raw_customer(), TODAY)
+        slots = chat.chat_slots(f, "Sabbatical?")
+        loose = chat.loose_figures({"key": "About 3 to 4 months.", "body": "You'd need CHF 48'108 for four months.",
+                                    "step": "Check {left_until_payday}."}, slots, "Sabbatical?")
+        self.assertIn("48'108", loose)
+        self.assertIn("four", loose)
+
+    def test_affordability_verdict_is_computed(self):
+        f = build_facts(raw_customer(), TODAY)
+        ml = f["money_left"]
+        self.assertIn("does not fit", chat.affordability(f, f"Can I buy a sofa for {int(ml['after_bills']) + 500}?"))
+        self.assertIn("fits", chat.affordability(f, "Can I afford a coffee for 1?"))
+        self.assertIsNone(chat.affordability(f, "How am I doing?"))
+
+    def test_best_and_worst_month_are_exact(self):
+        f = build_facts(raw_customer(), TODAY)
+        self.assertEqual(chat.detect_intent("Was war mein bester Monat beim Sparen?", f), "best_month")
+        self.assertEqual(chat.detect_intent("Which was my most expensive month?", f), "worst_month")
+        best = max([m for m in f["months"] if not m["partial"] and m["month"].startswith("2026")], key=lambda m: m["net"])
+        self.assertIn(chat._fmt_chf(best["net"]), chat.exact_answer("best_month", f)["text"])
+
+    def test_remember_suggestions_are_not_duplicates(self):
+        self.assertTrue(chat._same_memory("Lina braucht eine Winterjacke vor Weihnachten.",
+                                          ["Lina needs a winter jacket before Christmas."]))
+        self.assertFalse(chat._same_memory("Wants to retire early in the mountains.",
+                                           ["Lina needs a winter jacket before Christmas."]))
+
+    def test_relevant_memories_and_usage(self):
+        f = build_facts(raw_customer(), TODAY)
+        p = new_profile("X")
+        apply_answers(p, {"depth": "ok", "focus": ["month"]}, None)
+        for i in range(12):
+            memory.add(p, f"Filler note number {i} about nothing")
+        memory.add(p, "Lina needs a winter jacket", source="chat")
+        picked = memory.relevant(f, p, "Can I buy Lina a jacket?", k=5)
+        self.assertEqual(picked[0]["text"], "Lina needs a winter jacket")
+        memory.record_usage(p, [picked[0]["id"]])
+        used = next(m for m in memory.all_memories(f, p) if m["id"] == picked[0]["id"])
+        self.assertEqual((used["used"], used["source"], used["topic"]), (1, "chat", "From our chats"))
 
     def test_known_questions_get_the_exact_answer(self):
         f = build_facts(raw_customer(), TODAY)
@@ -592,6 +675,19 @@ class PersonalFacts(unittest.TestCase):
         cleared = _personal(twice, p)
         self.assertEqual(sum(a["id"].startswith("target-") for a in cleared["alerts"]), 0)
         self.assertEqual(cleared["status"], f["status"])
+
+
+class OnboardingAgain(unittest.TestCase):
+    def test_answering_again_keeps_memories_and_log_types(self):
+        """Regression: an empty log became a dict when the questions were answered again (500 error)."""
+        old = {"log": [], "memories": [{"id": "m-1", "text": "x", "source": "you"}], "memory_edits": {},
+               "memory_usage": {"m-1": {"count": 2, "last": None}}}
+        fresh = profiles.carry_over(old, new_profile("X"))
+        apply_answers(fresh, {"depth": "ok", "focus": []}, None)  # logs: needs a list
+        self.assertIsInstance(fresh["log"], list)
+        self.assertEqual(fresh["memories"][0]["id"], "m-1")
+        self.assertEqual(fresh["memory_usage"]["m-1"]["count"], 2)
+        self.assertEqual(profiles.carry_over({}, new_profile("Y"))["memory_edits"], {})
 
 
 class Privacy(unittest.TestCase):
