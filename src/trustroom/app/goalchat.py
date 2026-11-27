@@ -13,6 +13,7 @@ The answer says what changed and when it's reached with the plan; the room updat
 from __future__ import annotations
 
 import re
+import time
 from datetime import date
 
 from . import profile as profiles
@@ -113,6 +114,52 @@ def parse(text: str) -> dict:
             "item": item[0].upper() + item[1:] if item else None}
 
 
+PENDING_SECONDS = 30 * 60
+# Only a price, as an answer to "Wie viel kostet es?": "CHF 5'000", "ca. 5000", "Er kostet 4'500 Franken", "about 300"
+_ONLY_PRICE = re.compile(r"^\s*(?:(?:es|er|sie|das|der|die|it|that)\s+)?(?:(?:kostet|kosten|ist|sind|wäre|liegt bei|costs?|is|it'?s|"
+                         r"ca\.?|circa|zirka|etwa|ungefähr|rund|um die|about|around|approx\.?|so)\s+)*"
+                         r"(?:CHF|SFr\.?|Fr\.)?\s*(\d{1,3}(?:[’'.,]\d{3})+|\d{1,9})(?:[.,]\d{1,2}|\.[-–]+)?\s*"
+                         r"(?:CHF|Franken|Fr\.?|francs|Stutz)?\s*[.!]?\s*$", re.I)
+
+
+def ask_price(name: str, profile: dict, T, searched: bool = True, target_date: str | None = None) -> dict:
+    """No price found: ask for it, and remember the goal, so the next message with only a price creates it."""
+    profile["pending_goal"] = {"name": name, "target_date": target_date, "at": time.time(), "de": T(True, False)}
+    old = (profile.get("goal") or {}).get("name")
+    lines = [T(f"Nenn mir den Preis, z. B. «CHF 5'000», dann erstelle ich dir daraus dein neues Sparziel «{name}».",
+               f"Tell me the price, e.g. “CHF 5,000”, and I'll make “{name}” your new savings goal.")]
+    if old and old != name:
+        lines.append(T(f"Bis dahin bleibt «{old}» dein Ziel.", f"Until then, “{old}” stays your goal."))
+    return {"key": T(f"Für «{name}» habe ich im Netz keinen Preis gefunden." if searched else f"Wie viel kostet «{name}»?",
+                     f"I couldn't find a price for “{name}” online." if searched else f"How much is “{name}”?"),
+            "text": "\n".join(lines), "step": None, "links": [], "source": "goal", "intent": "goal_price",
+            "profile_changed": True}
+
+
+def pending_price(text: str, profile: dict) -> float | None:
+    """The price the customer names for the goal we asked about (only a price, within 30 minutes)."""
+    pending = profile.get("pending_goal")
+    if not pending or time.time() - pending.get("at", 0) > PENDING_SECONDS:
+        return None
+    m = _ONLY_PRICE.match(text)
+    if not m:
+        return None
+    value = given_price(text) or float(re.sub(r"[’'.,]", "", m.group(1)))
+    return value if value > 0 else None
+
+
+async def complete(text: str, facts: dict, profile: dict, account_ids: set[str]) -> dict:
+    """The price for the pending goal arrived: create the goal, exactly as if they had written it in one sentence."""
+    pending = profile.pop("pending_goal")
+    amount = pending_price(text, {**profile, "pending_goal": pending}) or 0
+    de = pending.get("de", True)
+    shown = f"{amount:.0f}" if float(amount).is_integer() else f"{amount:.2f}"
+    sentence = (f"Neues Ziel: {pending['name']} für CHF {shown}" if de else f"New goal: {pending['name']} for CHF {shown}")
+    if pending.get("target_date"):
+        sentence += f" {'bis' if de else 'by'} {pending['target_date'][5:7]}.{pending['target_date'][:4]}"
+    return await change(sentence, facts, profile, account_ids)
+
+
 async def change(text: str, facts: dict, profile: dict, account_ids: set[str]) -> dict:
     """Apply the change to the profile (the caller saves it) and say what happened."""
     de = bool(re.search(r"[äöü]|\b(ich|mein|meine|ziel|auf|für|spare\w*|ändere?|neues|ab jetzt|bitte)\b", text, re.I))
@@ -152,12 +199,10 @@ async def change(text: str, facts: dict, profile: dict, account_ids: set[str]) -
             amount, source = (unit * qty, "web") if unit else (anchor["value"], "web")
             web = {"query": query, "sources": [{"n": 1, "title": anchor["title"][:120] or anchor["domain"], "url": anchor["url"], "domain": anchor["domain"]}]}
             quotes = [{"id": "1.1", "n": 1, "text": anchor["text"], "domain": anchor["domain"], "title": anchor["title"], "url": anchor["url"]}]
-    if not amount and old:
+    if not amount and old and not want["name"]:  # only the date changed: the amount stays
         amount, source = old["target"], "old"
-    if not amount:
-        return reply(T(f"Wie viel kostet «{name}»?", f"How much is “{name}”?"),
-                     T("Ich habe keinen Preis gefunden. Schreib mir den Betrag, z. B. «Neues Ziel: " + name + " für CHF 5'000».",
-                       "I found no price. Tell me the amount, e.g. “New goal: " + name + " for CHF 5,000”."))
+    if not amount:  # no price on the web: ask for it; the goal is created as soon as they name one
+        return ask_price(name, profile, T, searched=bool(want["name"]), target_date=want["target_date"])
 
     goal = profiles.clean_goal({
         "name": name, "target": amount,
@@ -168,6 +213,7 @@ async def change(text: str, facts: dict, profile: dict, account_ids: set[str]) -
     if not goal:
         return reply(T("Das konnte ich nicht als Ziel speichern.", "I couldn't save that as a goal."))
     profile["goal"] = goal
+    profile.pop("pending_goal", None)
     if "goal" not in profile.get("focus", []):
         profile.setdefault("focus", []).append("goal")
     profiles.log(profile, "you", f"You set your goal in the chat: {goal['name']} ({_fmt_chf(goal['target'])})"

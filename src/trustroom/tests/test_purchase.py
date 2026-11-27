@@ -68,7 +68,9 @@ class RecogniseTest(unittest.TestCase):
         self.assertTrue(p.wanted("Can I afford a CHF 80 dinner?", FACTS))
         self.assertEqual(p.given_price("Kann ich mir einen Fernseher für 2'500 Franken leisten?"), 2500.0)
         self.assertEqual(p.given_price("Can I afford a CHF 80 dinner?"), 80.0)
-        self.assertEqual(p.given_price("Schuhe für CHF 129.90?"), 129.0)
+        self.assertEqual(p.given_price("Schuhe für CHF 129.90?"), 129.9)
+        self.assertEqual(p.given_price("CHF 25000.0"), 25000.0)
+        self.assertEqual(p.given_price("17.000 CHF"), 17000.0)
 
     def test_small_things_count_against_the_month(self):
         facts = {**FACTS, "payday": {"employer": "X"}, "money_left": {"after_bills": 5364.0, "until": "2026-12-25", "days": 28,

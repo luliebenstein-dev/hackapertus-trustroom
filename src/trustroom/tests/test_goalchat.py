@@ -61,10 +61,28 @@ class ChangeTest(unittest.TestCase):
         self.assertTrue(out["room_changed"])
         self.assertIn("«Tesla Model Y» ist entfernt", out["text"])
 
-    def test_without_a_price_the_old_amount_stays(self):
+    def test_no_price_found_asks_and_the_price_creates_the_goal(self):
         old = {"name": "Tesla Model Y", "kind": "car", "target": 44990, "target_date": None, "account_id": "ACC-SAV"}
-        _, profile = self.run_change("Ändere mein Ziel auf ein Segelboot", old)
-        self.assertEqual((profile["goal"]["name"], profile["goal"]["target"]), ("Segelboot", 44990.0))
+        out, profile = self.run_change("Ändere mein Ziel auf ein Segelboot", old)
+        self.assertEqual(profile["goal"], old)                                 # the old goal stays until there's a price
+        self.assertEqual(out["key"], "Für «Segelboot» habe ich im Netz keinen Preis gefunden.")
+        self.assertIn("Nenn mir den Preis", out["text"])
+        self.assertIn("Bis dahin bleibt «Tesla Model Y» dein Ziel.", out["text"])
+        for text in ["CHF 25'000", "ca. 25000", "Er kostet 25'000 Franken", "25000", "about 25,000"]:
+            self.assertEqual(g.pending_price(text, profile), 25000.0, text)
+        for text in ["Wie viel habe ich diesen Monat ausgegeben?", "Kann ich mir Schuhe für CHF 120 leisten?"]:
+            self.assertIsNone(g.pending_price(text, profile), text)            # other questions stay questions
+        with mock.patch.object(g, "look_up", mock.AsyncMock(return_value=None)), mock.patch.object(g.profiles, "log"):
+            done = asyncio.run(g.complete("CHF 25'000", FACTS, profile, {"ACC-SAV"}))
+        self.assertEqual((profile["goal"]["name"], profile["goal"]["target"]), ("Segelboot", 25000.0))
+        self.assertEqual(profile["goal"]["kind"], "car")                       # the icon stays
+        self.assertNotIn("pending_goal", profile)
+        self.assertTrue(done["room_changed"])
+        self.assertIsNone(g.pending_price("CHF 30'000", profile))              # asked once, answered once
+
+    def test_pending_expires(self):
+        profile = {"pending_goal": {"name": "Segelboot", "at": 0}}
+        self.assertIsNone(g.pending_price("CHF 25'000", profile))
 
     def test_no_amount_no_old_goal_asks(self):
         out, profile = self.run_change("Neues Ziel: Segelboot", None)

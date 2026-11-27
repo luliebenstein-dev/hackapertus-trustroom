@@ -91,9 +91,9 @@ def given_price(question: str) -> float | None:
     if not m:
         return None
     raw = (m.group(1) or m.group(2)).rstrip(".,")
-    raw = re.sub(r"[.,]\d{2}$", "", raw) if re.search(r"[.,]\d{2}$", raw) and not re.search(r"[.,]\d{3}", raw) else raw
-    value = _value(raw)
-    return value if value and value > 0 else None
+    dec = re.search(r"[.,](\d{1,2})$", raw)  # "129.90", "25000.5": cents; "1.250" or "17.000" are thousands
+    value = (_value(raw[:dec.start()]) or 0) + int(dec.group(1)) / 10 ** len(dec.group(1)) if dec else _value(raw)
+    return round(value, 2) if value and value > 0 else None
 
 
 def wanted(question: str, facts: dict) -> bool:
@@ -300,12 +300,15 @@ async def answer(question: str, facts: dict, profile: dict) -> dict | None:
         top = [r for r in results if all(t in f"{r['title']} {r['text']} {r['url']}".lower() for t in _tokens(product))][:3] or results[:3]
         sources = [{"n": i, "title": r["title"][:120] or websearch._domain(r["url"]), "url": r["url"],
                     "domain": websearch._domain(r["url"])} for i, r in enumerate(top, start=1)]
-        return {"key": T(f"Für «{product}» habe ich keinen Preis in CHF gefunden.", f"I couldn't find a price in CHF for “{product}”."),
-                "text": T("Die Suchergebnisse nennen keinen Preis, und raten will ich nicht. Die Quellen stehen unten.",
-                          "The search results don't state a price, and I won't guess. The sources are below."),
-                "step": T(f"Schreib mir den Preis, z. B. «Kann ich mir {product} für CHF … leisten?», dann rechne ich es dir aus.",
-                          f"Tell me the price, e.g. “Can I afford {product} for CHF …?”, and I'll work it out."),
-                "links": [], "source": "purchase", "intent": "purchase", "checked": True,
+        # The next message with only a price ("CHF 5'000") makes it the new savings goal (goalchat.complete).
+        profile["pending_goal"] = {"name": product, "target_date": None, "at": time.time(), "de": de}
+        old = (profile.get("goal") or {}).get("name")
+        return {"key": T(f"Für «{product}» habe ich im Netz keinen Preis gefunden.", f"I couldn't find a price for “{product}” online."),
+                "text": T(f"Nenn mir den Preis, z. B. «CHF 5'000», dann erstelle ich dir daraus dein neues Sparziel «{product}»."
+                          + (f"\nBis dahin bleibt «{old}» dein Ziel." if old and old != product else ""),
+                          f"Tell me the price, e.g. “CHF 5,000”, and I'll make “{product}” your new savings goal."
+                          + (f"\nUntil then, “{old}” stays your goal." if old and old != product else "")),
+                "step": None, "links": [], "source": "purchase", "intent": "goal_price", "checked": True, "profile_changed": True,
                 "web": {"query": clean, "sources": sources} if sources else None}
 
     used = sorted([p for p in prices if p["kind"] == "used"], key=lambda p: p["value"])

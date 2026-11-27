@@ -338,9 +338,14 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
     if not body.messages:
         raise HTTPException(422, "No message")
     question = next((m.get("content") for m in reversed(body.messages) if m.get("role") == "user"), "") or ""
+    # The price for a goal we asked about ("Für «X» habe ich keinen Preis gefunden. Nenn mir den Preis …"): "CHF 5'000"
+    if goalchat.pending_price(str(question)[:200], profile):
+        result = await goalchat.complete(str(question)[:200], facts, profile, _account_ids(facts))
+        profiles.save(profile)
+        return result
     if goalchat.wants_change(str(question)[:600]):  # "Ändere mein Ziel auf …", "Neues Ziel: …": the goal changes at once
         result = await goalchat.change(str(question)[:600], facts, profile, _account_ids(facts))
-        if result.get("room_changed"):
+        if result.get("room_changed") or result.get("profile_changed"):
             profiles.save(profile)
         return result
     if transfers.is_request(str(question)[:600]):  # "Überweise 50 an …": a card to check and confirm, nothing is sent
@@ -361,6 +366,8 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
     if not body.calm and profile.get("ui", {}).get("web_search", True) and purchase.wanted(str(question)[:600], facts):
         bought = await purchase.answer(str(question)[:600], facts, profile)
         if bought:
+            if bought.get("profile_changed"):
+                profiles.save(profile)  # the goal waiting for its price
             return bought
     result = await chat.answer(body.messages, facts, profile, calm=body.calm)
     if result.get("source") == "error":
