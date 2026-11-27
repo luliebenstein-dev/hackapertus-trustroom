@@ -61,6 +61,7 @@ export function renderChat(opts) {
       return (m.checked ? (m.corrected ? " Apertus · corrected, figures checked" : " Apertus · figures checked against your data") : " Apertus") + web;
     }
     if (m.source === "purchase") return " Prices from the sources below · affordability and plan calculated from your data";
+    if (m.source === "goal") return " Saved in your TrustRoom · plan calculated from your data";
     if (m.source === "transfer") return " Prepared by the bank's rules · nothing is sent before you confirm";
     if (m.source === "facts") return m.translated ? " Calculated from your data · translated by Apertus" : " Calculated from your data";
     return "";
@@ -128,6 +129,7 @@ export function renderChat(opts) {
       const messages = history.map((m) => ({ role: m.role, content: m.role === "user" ? m.content : [m.key, m.text].filter(Boolean).join(" ") }));
       const r = await api.chat(messages, calm);
       history.push({ role: "assistant", ...r, calm });
+      if (r.room_changed) opts.onRoomChanged?.(); // the goal changed: the room (and its goal tab) follow at once
     } catch (error) {
       history.push({ role: "assistant", key: "Sorry, that didn't work.", text: error.message, source: "error" });
     }

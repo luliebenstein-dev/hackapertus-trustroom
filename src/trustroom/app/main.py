@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, bank, chat, llm, memory, profile as profiles, purchase, transfers
+from . import adapt, bank, chat, goalchat, llm, memory, profile as profiles, purchase, transfers
 from . import compose as composer
 from .insights import build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
@@ -337,6 +337,11 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
     if not body.messages:
         raise HTTPException(422, "No message")
     question = next((m.get("content") for m in reversed(body.messages) if m.get("role") == "user"), "") or ""
+    if goalchat.wants_change(str(question)[:600]):  # "Ändere mein Ziel auf …", "Neues Ziel: …": the goal changes at once
+        result = await goalchat.change(str(question)[:600], facts, profile, _account_ids(facts))
+        if result.get("room_changed"):
+            profiles.save(profile)
+        return result
     if transfers.is_request(str(question)[:600]):  # "Überweise 50 an …": a card to check and confirm, nothing is sent
         return await transfers.from_chat(str(question)[:600], facts, token)
     # "Was kostet ein Porsche Panamera, kann ich ihn mir leisten, wie spare ich darauf?": prices, affordability and

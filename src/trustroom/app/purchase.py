@@ -204,6 +204,32 @@ async def _results(product: str) -> list[dict]:
     return results
 
 
+def pick_anchor(prices: list[dict]) -> dict:
+    """The price that counts: the maker's list price, else the lowest new price, else the typical shop price (a real
+    listed one), else the lowest used one."""
+    new = sorted([p for p in prices if p["kind"] == "new"], key=lambda p: (not p["maker"], p["value"]))
+    other = sorted([p for p in prices if p["kind"] == "?"], key=lambda p: p["value"])
+    used = sorted([p for p in prices if p["kind"] == "used"], key=lambda p: p["value"])
+    if new:
+        return new[0]
+    if other:
+        mid = statistics.median(p["value"] for p in other)
+        return min(other, key=lambda p: abs(p["value"] - mid))
+    return used[0]
+
+
+async def look_up(name: str, question: str, facts: dict) -> tuple[dict, str] | None:
+    """The price of a thing from the web: (the price with its sentence and source, the query that left the bank)."""
+    if not (websearch.ENABLED and name):
+        return None
+    clean = websearch.sanitize(f"{name} Preis Schweiz", facts, product=True)
+    product = product_of(clean, question) if clean else None
+    if not product:
+        return None
+    prices = extract(product, await _results(product))
+    return (pick_anchor(prices), clean) if prices else None
+
+
 def afford(price: float, facts: dict) -> dict:
     """Small things (up to a month of spending) against what is left until payday after the bills and the usual
     everyday spending ("month"); big ones against their money without pillar 3a and a reserve of three months of
@@ -274,16 +300,9 @@ async def answer(question: str, facts: dict, profile: dict) -> dict | None:
                 "links": [], "source": "purchase", "intent": "purchase", "checked": True,
                 "web": {"query": clean, "sources": sources} if sources else None}
 
-    new = sorted([p for p in prices if p["kind"] == "new"], key=lambda p: (not p["maker"], p["value"]))
     used = sorted([p for p in prices if p["kind"] == "used"], key=lambda p: p["value"])
     other = sorted([p for p in prices if p["kind"] == "?"], key=lambda p: p["value"])
-    if new:
-        anchor = new[0]  # the maker's own list price first, else the lowest new price
-    elif other:  # shop prices without "new" or "used": the typical one, a real listed price
-        mid = statistics.median(p["value"] for p in other)
-        anchor = min(other, key=lambda p: abs(p["value"] - mid))
-    else:
-        anchor = used[0]
+    anchor = pick_anchor(prices)
     price = anchor["value"]
     label = {"new": T("neu ab", "new from"), "?": T("im Handel um", "in shops around"), "used": T("gebraucht ab", "used from")}[anchor["kind"]]
     used_from = used[0] if used and anchor["kind"] == "new" else None
