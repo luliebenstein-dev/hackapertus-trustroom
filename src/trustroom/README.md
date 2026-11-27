@@ -172,6 +172,8 @@ Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`,
 
 ## Run
 
+- Once, for the self-hosted web search: `echo "SEARXNG_SECRET=$(openssl rand -hex 24)" > src/.env` (git-ignored).
+
 - Demo profiles for Daniela, Lukas and Jana (Tesla Model Y): `python3 src/trustroom/scripts/demo_personas.py` (starts the three over).
 
 ```bash

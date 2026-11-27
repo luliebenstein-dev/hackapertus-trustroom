@@ -5,7 +5,7 @@ use_default_settings: true
 general:
   instance_name: "TrustRoom search"
 server:
-  secret_key: "80ce28c79203cf9beea2cbcf99e6c4f855841c1da360539f"
+  # secret_key comes from the environment (SEARXNG_SECRET, set in src/.env, git-ignored), never from this file.
   limiter: false
   image_proxy: false
   public_instance: false

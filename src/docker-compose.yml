@@ -33,6 +33,8 @@ services:
     image: searxng/searxng:latest
     environment:
       SEARXNG_BASE_URL: "http://searxng:8080/"
+      # Set SEARXNG_SECRET in src/.env (git-ignored), e.g.: echo "SEARXNG_SECRET=$(openssl rand -hex 24)" > src/.env
+      SEARXNG_SECRET: "${SEARXNG_SECRET:?set SEARXNG_SECRET in src/.env, see the comment above}"
     volumes:
       - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
     restart: unless-stopped
