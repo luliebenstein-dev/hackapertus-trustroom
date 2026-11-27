@@ -616,10 +616,8 @@ class ChatGuardrails(unittest.TestCase):
         self.assertEqual(broken["step"], "Enjoy it.")
 
     def test_correction_names_the_loose_figures(self):
-        f = build_facts(raw_customer(), TODAY)
-        slots = chat.chat_slots(f, "Sabbatical?")
-        loose = chat.loose_figures({"key": "About 3 to 4 months.", "body": "You'd need CHF 48'108 for four months.",
-                                    "step": "Check {left_until_payday}."}, slots, "Sabbatical?")
+        loose = chat.direct_figures({"key": "About 3 to 4 months.", "body": "You'd need CHF 48'108 for four months.",
+                                     "step": "Check {left_until_payday}."})
         self.assertIn("48'108", loose)
         self.assertIn("four", loose)
 
