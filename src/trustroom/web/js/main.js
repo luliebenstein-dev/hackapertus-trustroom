@@ -13,6 +13,7 @@ import { dreamHero, THEMES } from "./dream.js";
 import { closeComposition, composeAttr, composeTarget, initComposer, openComposition } from "./composer.js";
 import { addWidget, connect, isEmbedded, logoutStandalone, navigate, standaloneLogin } from "./host.js";
 import { animateIn, countUp, nameMorphs, transition } from "./motion.js";
+import { analystSections, renderAnalyst } from "./analyst.js";
 import { renderMemory } from "./memory.js";
 import { renderPay, resetPay } from "./pay.js";
 import { MODULES } from "./modules.js";
@@ -266,7 +267,9 @@ const SECTION_ICON = { overview: "home", today: "sun", spending: "receipt", weal
 function renderNav(layout) {
   const personal = !standard;
   const simple = !standard && layout.mode === "simple";
-  const sections = simple ? [{ id: "overview", label: "Today" }] : (layout.sections?.length ? layout.sections : [{ id: "overview", label: "Overview" }]);
+  const analyst = personal && layout.mode === "detailed";  // the analyst's desks (analyst.js)
+  const sections = simple ? [{ id: "overview", label: "Today" }] : analyst ? analystSections(room.facts)
+    : (layout.sections?.length ? layout.sections : [{ id: "overview", label: "Overview" }]);
   const item = (label, on, onclick, lead) => h("button", { class: `nav-tab ${on ? "on" : ""}`, type: "button", "aria-current": on ? "page" : null,
     "aria-label": label, title: label, onclick }, lead, h("span", { class: "nav-label" }, label),
     on ? h("span", { class: "nav-ink", "data-vt": "nav-ink", "aria-hidden": "true" }) : null);  // the underline glides to the new tab
@@ -277,7 +280,7 @@ function renderNav(layout) {
       tab = "room"; section = s.id; settingsOpen = false;
       if (personal) track("toggle", { module: s.id === "goal" ? "dream" : "status" });
       render(); window.scrollTo(0, 0);
-    }, lead(simple ? "today" : s.id)))),
+    }, s.icon ? iconEl(s.icon, 15) : lead(simple ? "today" : s.id)))),
     h("div", { class: "nav-group nav-tools" },
       item("Chat", tab === "chat", () => { if (tab !== "chat") { tab = "chat"; settingsOpen = false; render(); } }, iconEl("chat", 15)),
       item("Pay", tab === "pay", () => { if (tab !== "pay") { tab = "pay"; settingsOpen = false; render(); } }, iconEl("send", 15)),
@@ -287,8 +290,21 @@ function renderNav(layout) {
 function sectionedRoom(layout) {
   const personal = !standard;
   const sections = layout.sections || [{ id: "overview", label: "Overview" }];
-  if (!sections.some((s) => s.id === section)) section = "overview";
   const status = MODULES.status(moduleCtx()).body;
+  if (personal && layout.mode === "detailed") {
+    if (!analystSections(room.facts).some((s) => s.id === section)) section = "overview";
+    return [
+      h("div", { id: "suggestions" }, renderSuggestions(layout.suggestions)),
+      h("div", { "data-module": "status", "data-vt": "status" }, status),
+      ...renderAnalyst(section, {
+        facts: room.facts, nav: navigate,
+        card: (id, size) => { const m = layout.modules.find((x) => x.id === id); return m ? card({ ...m, size }, { personal }) : null; },
+        go: (id) => { section = id; render(); window.scrollTo(0, 0); },
+        rerender: () => render(),
+      }),
+    ];
+  }
+  if (!sections.some((s) => s.id === section)) section = "overview";
   const mods = layout.modules.filter((m) => m.section === section);
   // A goal the customer named as a topic is the centre of their overview, not a strip above it.
   const hero = section === "overview" && room.facts.dream && sections.some((s) => s.id === "goal")
