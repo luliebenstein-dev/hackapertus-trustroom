@@ -18,12 +18,12 @@ from datetime import date
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import adapt, bank, chat, llm, memory, profile as profiles
-from .insights import build_facts, plan_goal
+from .insights import build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -54,13 +54,19 @@ async def _facts(token: str, fresh: bool = False) -> dict:
 
 
 def _personal(facts: dict, profile: dict) -> dict:
-    """The shared facts plus what depends on this profile (the customer's own goal). Never mutates the cache."""
-    return {**facts, "dream": plan_goal(profile.get("goal"), facts, date.fromisoformat(facts["today"]))}
+    """The shared facts plus what depends on this profile (own goal, own allocation target). Never mutates the cache."""
+    personal = {**facts, "dream": plan_goal(profile.get("goal"), facts, date.fromisoformat(facts["today"]))}
+    # Rebuilt every time (facts may already be personal, e.g. after a settings change): never stale or duplicated.
+    base = [a for a in facts["alerts"] if not a["id"].startswith("target-")]
+    personal["alerts"] = base + target_alerts(facts, profile.get("allocation_target"))
+    personal["status"] = status_of(personal["alerts"])
+    return personal
 
 
 async def _room(token: str, fresh: bool = False) -> tuple[dict, dict]:
     facts = await _facts(token, fresh)
     profile = profiles.load(facts["customer"]["id"])
+    profiles.set_complexity(profile, facts)  # from the data, never asked
     return profile, _personal(facts, profile)
 
 
@@ -92,11 +98,18 @@ async def get_room(authorization: str | None = Header(None), fresh: bool = False
 
 
 class Onboarding(BaseModel):
-    view: str
-    focus: list[str] = []
-    tone: str = "factual"
+    # The six questions (spec section 1). None = skipped.
+    depth: str | None = None       # Q1 ok | overview | all
+    literacy: str | None = None    # Q2 low | mid | high
+    time: str | None = None        # Q3 low | mid | high
+    losses: str | None = None      # Q4 stress | calm | all
+    focus: list[str] = []          # Q5 topics
+    goal: dict | None = None       # Q5 follow-up
+    contact: str | None = None     # Q6 on_demand | weekly | daily
+    consent: bool = False          # learning from usage (opt-in)
     free_text: str = ""
-    goal: dict | None = None
+    view: str | None = None        # answers of the first version (still accepted)
+    tone: str | None = None
 
 
 @app.post("/api/onboarding")
@@ -107,7 +120,8 @@ async def onboarding(body: Onboarding, authorization: str | None = Header(None))
     # Answering again changes the view, but keeps the history and the customer's memories.
     for key in ("log", "memories", "memory_edits"):
         fresh[key] = profile.get(key) or fresh[key]
-    profiles.apply_answers(fresh, body.model_dump(), interpretation, _account_ids(facts))
+    profiles.apply_answers(fresh, body.model_dump(exclude_none=True), interpretation, _account_ids(facts))
+    profiles.set_complexity(fresh, facts)
     profiles.save(fresh)
     return _response(fresh, _personal(facts, fresh)) | {"interpretation": interpretation}
 
@@ -119,6 +133,16 @@ class ProfilePatch(BaseModel):
     add: str | None = None
     goal: dict | None = None
     remove_goal: bool = False
+    dimensions: dict[str, float] | None = None   # the customer states a value
+    lock: dict[str, bool] | None = None          # lock / unlock a dimension
+    reset_dimension: str | None = None           # back to the customer's own answer
+    view_locked: bool | None = None
+    large_text: bool | None = None
+    consent: bool | None = None
+    rhythm: str | None = None
+    allocation_target: dict | None = None
+    clear_target: bool = False
+    feedback: str | None = None                  # "more" | "less"
 
 
 @app.patch("/api/profile")
@@ -149,6 +173,42 @@ async def patch_profile(body: ProfilePatch, authorization: str | None = Header(N
     if body.remove_goal and profile.get("goal"):
         profiles.log(profile, "you", f"You removed your goal “{profile['goal']['name']}”.")
         profile["goal"] = None
+    for name, value in (body.dimensions or {}).items():
+        if name in profiles.DIMENSIONS and name != "complexity" and 0 <= value <= 1:
+            profiles.set_stated(profile, name, float(value), "You changed a setting")
+    for name, locked in (body.lock or {}).items():
+        if name in profiles.DIMENSIONS:
+            profile["dimensions"][name]["locked"] = bool(locked)
+            profiles.log(profile, "you", f"You {'locked' if locked else 'unlocked'} “{profiles.DIMENSION_LABELS[name]}”.")
+    if body.reset_dimension in profiles.DIMENSIONS:
+        profiles.reset_dimension(profile, body.reset_dimension)
+    if body.view_locked is not None and body.view_locked != profile["ui"].get("view_locked"):
+        profile["ui"]["view_locked"] = body.view_locked
+        profiles.log(profile, "you", "You locked your view." if body.view_locked else "You unlocked your view.")
+    if body.large_text is not None:
+        profile["ui"]["large_text"] = body.large_text
+    if body.consent is not None:
+        profile["consent"]["behavioural_profiling"] = {"granted": body.consent, "at": profiles.now(),
+                                                       "text_version": profiles.CONSENT_TEXT_VERSION}
+        profiles.log(profile, "you", "You allowed learning from your usage." if body.consent
+                     else "You switched off learning from your usage.")
+    if body.rhythm in profiles.RHYTHMS:
+        profile["checkin"]["rhythm"] = body.rhythm
+        profiles.set_stated(profile, "notification_tolerance",
+                            profiles.ANSWER_VALUES["notification_tolerance"][body.rhythm], "You changed how often we get in touch")
+    if body.clear_target:
+        profile["allocation_target"] = None
+        profiles.log(profile, "you", "You removed your allocation target.")
+    elif body.allocation_target is not None:
+        target = profiles.clean_target(body.allocation_target)
+        if not target:
+            raise HTTPException(422, "The target shares must be between 0 and 100% and add up to 100%.")
+        profile["allocation_target"] = target
+        profiles.log(profile, "you", "You set an allocation target.")
+    if body.feedback in ("more", "less"):
+        adapt.feedback(profile, body.feedback)
+    if body.tone in profiles.TONES:
+        profile["tone_set_by_user"] = True
     profiles.save(profile)
     facts = _personal(facts, profile)
     return _response(profile, facts, include_facts=True)
@@ -188,13 +248,39 @@ async def reset(body: Reset, authorization: str | None = Header(None)) -> dict:
     if body.scope == "all":
         profile = profiles.new_profile(profile["customer_id"])
     else:
-        for key in ("engagement", "ignored", "dismissed", "last_visible"):
-            profile[key] = {} if key in ("engagement", "ignored") else []
-        profile["counters"] = {"detail_requests": 0, "sessions": 0}
-        profile["last_session"] = None
+        for key in ("engagement", "ignored", "cooldowns", "ask_gap_bonus"):
+            profile[key] = {}
+        profile["dismissed"], profile["last_visible"] = [], []
+        profile["counters"] = {"sessions": 0}
+        profile["last_session"] = profile["last_eval"] = None
+        for name in profiles.DIMENSIONS:
+            s = profile["dimensions"][name]
+            if name != "complexity" and (s.get("evidence") or s.get("inferred_value") is not None):
+                if s.get("stated_value") is not None:
+                    s.update({"value": s["stated_value"], "source": "stated"})
+                s.update({"inferred_value": None, "evidence": [], "drift": [], "gap_sessions": 0, "gap_since": None})
+        profiles.recompute(profile)
         profiles.log(profile, "you", "You reset what the TrustRoom learned from your usage.")
     profiles.save(profile)
     return _response(profile, _personal(facts, profile))
+
+
+@app.get("/api/profile/export")
+async def export_profile(authorization: str | None = Header(None)) -> JSONResponse:
+    """Everything stored about this customer (GDPR / nFADP right of access and portability)."""
+    profile, _ = await _room(_token(authorization))
+    return JSONResponse(profiles.export(profile), headers={
+        "Content-Disposition": f'attachment; filename="trustroom-profile-{profile["customer_id"]}.json"'})
+
+
+@app.delete("/api/profile")
+async def delete_profile(authorization: str | None = Header(None)) -> dict:
+    """Right to erasure: profile, memories, learning and log are deleted. The bank data itself is untouched."""
+    profile, facts = await _room(_token(authorization))
+    profiles.delete(profile["customer_id"])
+    _narrative_cache.clear()
+    fresh = profiles.new_profile(profile["customer_id"])
+    return _response(fresh, _personal(facts, fresh)) | {"deleted": True}
 
 
 @app.get("/api/narrative")

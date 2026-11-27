@@ -654,3 +654,58 @@ body.frame-panel .dream-mini-go, body.frame-panel .dream-mini-art { display: non
 .mem-restore { margin: 10px 0 0; }
 body.frame-panel .memory { padding: 14px; }
 body.frame-panel .mem-src { width: auto; }
+
+/* =============================================================================================
+   v4: next steps with effort, feedback bar, "why your view looks like this", privacy, large text
+   ============================================================================================= */
+.effort { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; font-weight: 600; color: var(--muted); background: var(--surface-muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; margin-left: 6px; white-space: nowrap; vertical-align: 1px; }
+.alert-step { font-size: 12.5px; margin-top: 3px; color: var(--text); }
+.sv-step { display: block; margin-top: 4px; font-weight: 600; color: var(--text); font-size: 14px; }
+.sv-step .effort { font-weight: 600; }
+
+.feedback-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 18px; padding: 10px; border-top: 1px solid var(--border); }
+
+.why { display: grid; gap: 12px; }
+.why > p { margin: 0; }
+.dim { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.dim-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dim-head b { font-size: 13.5px; }
+.dim-src { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; padding: 1px 6px; border-radius: 5px; }
+.dim-src.src-stated { background: var(--info-bg); color: var(--info); }
+.dim-src.src-inferred { background: var(--attention-bg); color: var(--attention); }
+.dim-src.src-data { background: var(--primary-soft); color: var(--primary); }
+.dim-src.src-default { background: var(--surface-muted); color: var(--muted); }
+.dim-bar { position: relative; height: 8px; border-radius: 4px; background: var(--surface-muted); }
+.dim-bar > div { height: 100%; border-radius: 4px; background: var(--primary); }
+.dim-learned { position: absolute; top: -3px; width: 3px; height: 14px; margin-left: -1px; border-radius: 2px; background: #d08a00; }
+.dim-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.toggle { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; margin-bottom: 10px; }
+.toggle input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--primary); flex: none; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.btn.danger { color: var(--urgent); border-color: #e8b4af; }
+.btn.danger:hover { color: #fff; background: var(--urgent); border-color: var(--urgent); }
+
+.consent { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 2px solid var(--border); border-radius: 12px; margin: 14px 0; cursor: pointer; }
+.consent input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--primary); flex: none; }
+.consent > span { display: flex; flex-direction: column; gap: 2px; }
+.ob-nav-right { display: flex; align-items: center; gap: 14px; }
+
+.target-rows { display: grid; gap: 10px; }
+.target-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 13px; }
+.target-track { position: relative; height: 10px; border-radius: 5px; background: var(--surface-muted); margin-top: 4px; }
+.target-fill { height: 100%; border-radius: 5px; background: var(--primary); }
+.target-row.off .target-fill { background: #d08a00; }
+.target-mark { position: absolute; top: -4px; width: 3px; height: 18px; margin-left: -1px; background: var(--navy); border-radius: 2px; }
+.target-editor { display: grid; gap: 8px; }
+.target-editor .goal-form { margin-top: 0; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+
+/* large text (accessibility): bigger type, one column */
+body.large-text { font-size: 17px; }
+body.large-text .module-head h3 { font-size: 17px; }
+body.large-text .kpi-value { font-size: 22px; }
+body.large-text .muted.small, body.large-text .small { font-size: 0.92em; }
+body.large-text .grid12 > * { grid-column: 1 / -1 !important; }
+body.large-text .sv-grid { grid-template-columns: minmax(0, 1fr); }
+body.large-text .sv-word { font-size: 30px; }
+body.large-text .sv-todo-text b { font-size: 18px; }
+body.large-text .sv-todo-text span { font-size: 16.5px; }

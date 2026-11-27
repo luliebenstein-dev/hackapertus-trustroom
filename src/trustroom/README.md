@@ -16,20 +16,53 @@ the corner shows the same balanced view every customer would get, as a fallback 
 
 ## How it adapts
 
-1. **Onboarding (< 1 min):** how much detail, which topics, a goal step when "Saving for something special" is picked
-   (car / trip / home / other, name, amount, optional date, the account it's saved on), tone, plus an optional
-   free-text note. Answers the accounts suggest are preselected and labelled "suggested from your accounts"
-   (a portfolio suggests the detailed view, a tight budget the calm one).
-2. **Layout engine (`app/layout.py`):** the same 15 modules for everyone (incl. the goal module); what changes is the
-   selection, order and variant (simple / balanced / detailed). Each module shows *why* it is there.
-3. **Learning from usage (`app/adapt.py`, `web/js/tracker.js`):** time on screen, opened details, followed links,
-   pinned and hidden modules. Used modules move up ("Moved up: you look at this often"). Bigger changes are
-   only **suggested**, never done silently:
-   - opened the details 3× in the simple view → "Shall I show a bit more by default?"
-   - modules shown but unused for 3 sessions → "Hide them for a calmer view?"
-   - often checks something outside their topics → "Add this topic?"
-4. **Customer in control:** tone, topics and goal can be changed anytime; "What your TrustRoom learned" lists every
-   change with its reason; usage learning can be reset; the questions can be answered again.
+Adapts to needs and preferences, never to demographics. The profile has six dimensions, each a score 0–1 with a
+confidence and a source (`stated` / `inferred` / `data` / `default`): **depth, literacy, time budget, loss sensitivity,
+complexity** (from the data, never asked) and **notification tolerance**.
+
+1. **Onboarding: six questions, about a minute (`web/js/onboarding.js`):** what to see first · comfort with money
+   terms · time · how losses feel · what's on your mind (+ goal step: car / trip / home / other) · when to get in
+   touch. Then an **opt-in consent** screen for learning from usage. Every question can be skipped (→ 0.5, confidence
+   0.2). Hints from the accounts exist only for Q1, Q5, Q6 and are shown as "suggested", never pre-ticked;
+   knowledge and feelings about losses are never guessed from data.
+2. **View from the profile (`app/profile.py`):** view level = 0.6·depth + 0.25·time + 0.15·literacy →
+   simple < 0.33 ≤ balanced < 0.66 ≤ detailed. Tone from literacy and loss sensitivity (unless the customer chose one).
+3. **Layout engine (`app/layout.py`):** 16 modules, same for everyone; selection, order, variant and section differ.
+   Each module shows *why* it is there. **Safety floor:** status and "What needs attention" can never be hidden, and a
+   hidden module comes back while it has an open 🔴/🟡.
+4. **Learning from usage (`app/adapt.py`, only with consent):** signals (details opened, links followed, Chart/Table
+   switched, time on screen, modules ignored) become evidence per dimension with a 21-day half-life; small steps,
+   at most 0.15 per 30 days. **Inferred values never overwrite stated ones**: if they disagree by > 0.25 for 3
+   sessions over 7 days, the TrustRoom asks ("You often open the details. Show more by default?"); a "no" starts a
+   30-day cooldown. Explicit feedback ("Too much / Just right / Too little") applies at once. Periodic reviews
+   ("Does this still fit?" every 6 months, hidden parts every 90 days) prevent a filter bubble.
+   `ADAPT_FAST=true` (set in `docker-compose.yml` for the demo) shortens the time spans to minutes.
+5. **Customer in control (⚙):** "Why does my view look like this?" shows every dimension with value, source,
+   confidence and recent reasons, with "Reset to my answer" and "Lock"; plus lock the whole view, large text, contact
+   rhythm, standard view, tone, topics, goal, hidden parts, and a log of every change and why.
+
+## Alerts: one rule table for everyone
+
+`app/insights.py` (`build_alerts`) implements the spec's rules: overdraft risk with the date (R1), payment reminder
+(R2), duplicate / unusual foreign charge (R3), tight month (R4), reserve and savings goals (R5), missing regular income
+(R6), price increase of a fixed recurring payment (R7), mortgage maturity (R8), concentration in a single security and
+allocation vs. **the customer's own** target (R9), spending pace (R10), tax reserve (R11), instalments with free
+counselling when money is tight (R12), reassurance (R13). Every 🔴/🟡 has WHY, **exactly one next step** and an
+**effort estimate** ("⏱ 3 min"); no step → no alarm. Thresholds are the same for every profile; only the presentation
+differs. Market dips without a call to action are deliberately not alerts.
+
+## Analyst metrics
+
+Money-weighted return per year and asset class (Modified Dietz; cash = interest ÷ average balance), maximum drawdown
+adjusted for deposits, fees per year (bank + trading; TER isn't in the data), concentration (top position, top 3,
+foreign currency), allocation vs. the customer's own target (set in the Allocation card).
+
+## Privacy (GDPR / nFADP)
+
+Learning from usage is opt-in and can be switched off any time; without consent only explicit actions change the view.
+⚙ → Privacy: **Export my profile** (`GET /api/profile/export`, everything stored, as JSON) and **Delete everything**
+(`DELETE /api/profile`: profile, memories, learning and log; the bank data is untouched). The profile stores no
+names or IBANs, only the customer ID the bank's API returns.
 
 ## Chat
 

@@ -15,6 +15,9 @@ services:
       # Seen from inside the container: the compose service name, not localhost.
       BANKING_API_URL: "http://banking-api:8000/api"
       DATA_DIR: /data
+      # Demo: adaptation with short time spans (minutes instead of weeks), so it can be shown live.
+      # Remove (or set to false) for the real time spans of the spec: small steps, max 0.15 per 30 days.
+      ADAPT_FAST: "true"
     # Optional: LLM_BASE_URL, LLM_API_KEY, LLM_NAME for Apertus (see trustroom/.env.example).
     # Without them, headlines and onboarding notes use deterministic fallbacks.
     env_file:

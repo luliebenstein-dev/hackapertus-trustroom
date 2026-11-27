@@ -10,9 +10,9 @@ import math
 import unittest
 from datetime import date, timedelta
 
-from app import chat, llm, memory
+from app import adapt, chat, llm, memory, profile as profiles
 from app.adapt import apply_events, resolve, room_layout, suggestions
-from app.insights import GOAL_LEVERS, _add_months, build_facts, categorise, parse_chf_amount, plan_goal
+from app.insights import GOAL_LEVERS, _add_months, build_facts, categorise, parse_chf_amount, plan_goal, status_of, target_alerts
 from app.layout import build_layout
 from app.llm import keyword_interpretation, numbers_are_grounded, template_headline
 from app.profile import STANDARD, apply_answers, clean_goal, mode_of, new_profile, suggested_from_data
@@ -107,15 +107,50 @@ class Facts(unittest.TestCase):
     def test_tight_budget_and_suggestions(self):
         self.assertTrue(self.f["flags"]["tight_budget"])
         s = suggested_from_data(self.f)
-        self.assertEqual(s["view"], "calm")
+        self.assertEqual(s["depth"], "ok")
+        self.assertEqual(s["contact"], "on_demand")
         self.assertIn("month", s["focus"])
+        self.assertNotIn("literacy", s)  # Q2 and Q4 are never suggested from data
+        self.assertNotIn("losses", s)
+
+    def test_every_alarm_has_one_step_and_an_effort(self):
+        for a in self.f["alerts"]:
+            if a["severity"] in ("urgent", "attention"):
+                self.assertTrue(a["why"] and a["step"] and a["effort"], a["id"])
+                self.assertTrue(a["action"].get("path") or a["action"].get("url"), a["id"])
 
 
-class LayoutAndAdaptation(unittest.TestCase):
+class FastAdaptation:
+    """Mixin: the demo time spans (ADAPT_FAST) so adaptation can be tested without waiting days."""
+
     def setUp(self):
+        self._saved = {k: getattr(adapt, k) for k in ("ETA", "MAX_DRIFT", "ASK_SESSIONS", "ASK_DAYS", "EVAL_EVERY_SECONDS", "COOLDOWN_DAYS")}
+        adapt.ETA, adapt.MAX_DRIFT, adapt.ASK_SESSIONS, adapt.ASK_DAYS, adapt.EVAL_EVERY_SECONDS, adapt.COOLDOWN_DAYS = 0.5, 1.0, 1, 0, 0, 30
         self.f = build_facts(raw_customer(), TODAY)
         self.p = new_profile("CUST-T")
-        apply_answers(self.p, {"view": "calm", "focus": ["month"], "tone": "reassuring"}, None)
+        apply_answers(self.p, {"depth": "ok", "literacy": "low", "time": "low", "losses": "stress",
+                               "focus": ["month"], "contact": "on_demand", "consent": True}, None)
+
+    def tearDown(self):
+        for k, v in self._saved.items():
+            setattr(adapt, k, v)
+
+
+class LayoutAndAdaptation(FastAdaptation, unittest.TestCase):
+    def test_answers_to_dimensions_and_view(self):
+        d = self.p["dimensions"]
+        self.assertEqual(d["depth"]["source"], "stated")
+        self.assertAlmostEqual(d["loss_sensitivity"]["value"], 0.85)
+        self.assertEqual(d["complexity"]["source"], "default")  # set from data by the API (set_complexity)
+        self.assertEqual(mode_of(self.p["detail"]), "simple")
+        self.assertEqual(self.p["tone"], "reassuring")
+        self.assertTrue(self.p["consent"]["behavioural_profiling"]["granted"])
+
+    def test_skipped_question_is_default_with_low_confidence(self):
+        p = new_profile("X")
+        apply_answers(p, {"depth": "all", "focus": []}, None)
+        self.assertEqual(p["dimensions"]["literacy"]["source"], "default")
+        self.assertLessEqual(p["dimensions"]["literacy"]["confidence"], 0.2)
 
     def test_simple_layout(self):
         layout = room_layout(self.p, self.f)
@@ -123,22 +158,57 @@ class LayoutAndAdaptation(unittest.TestCase):
         self.assertEqual(layout["mode"], "simple")
         self.assertEqual(ids[0], "status")
         self.assertIn("support", ids)  # free counselling stays visible when money is tight
-        self.assertNotIn("cashflow", ids)  # too detailed for the simple view, offered under "more"
+        self.assertNotIn("cashflow", ids)
         self.assertIn("cashflow", [m["id"] for m in layout["unavailable"]])
 
-    def test_detail_requests_lead_to_suggestion_then_change(self):
-        apply_events(self.p, [{"kind": "expand", "module": "money_left", "detail": True}] * 3)
-        self.assertEqual([s["id"] for s in suggestions(self.p)], ["more-detail"])
-        resolve(self.p, "more-detail", True)
-        self.assertEqual(mode_of(self.p["detail"]), "balanced")
+    def test_inferred_never_overwrites_stated_but_suggests(self):
+        apply_events(self.p, [{"kind": "trace", "module": "money_left"}] * 8)
+        depth = self.p["dimensions"]["depth"]
+        self.assertGreater(depth["inferred_value"], depth["value"])  # learned: wants more
+        self.assertEqual(depth["value"], depth["stated_value"])      # but the stated value is untouched
+        apply_events(self.p, [{"kind": "session", "visible": ["status"]}])
+        ids = [s["id"] for s in suggestions(self.p)]
+        self.assertIn("dim-depth", ids)
+        resolve(self.p, "dim-depth", True)
+        self.assertEqual(self.p["dimensions"]["depth"]["source"], "stated")
+        self.assertNotEqual(mode_of(self.p["detail"]), "simple")
         self.assertEqual(self.p["log"][0]["kind"], "learned")
 
-    def test_declined_suggestion_is_not_repeated(self):
-        apply_events(self.p, [{"kind": "expand", "module": "money_left", "detail": True}] * 3)
-        resolve(self.p, "more-detail", False)
-        apply_events(self.p, [{"kind": "expand", "module": "money_left", "detail": True}] * 3)
-        self.assertEqual(suggestions(self.p), [])
+    def test_declined_suggestion_cools_down(self):
+        apply_events(self.p, [{"kind": "trace", "module": "money_left"}] * 8)
+        apply_events(self.p, [{"kind": "session", "visible": ["status"]}])
+        resolve(self.p, "dim-depth", False)
+        apply_events(self.p, [{"kind": "trace", "module": "money_left"}] * 8)
+        self.assertNotIn("dim-depth", [s["id"] for s in suggestions(self.p)])
         self.assertEqual(mode_of(self.p["detail"]), "simple")
+
+    def test_no_learning_without_consent(self):
+        p = new_profile("X")
+        apply_answers(p, {"depth": "ok", "focus": ["month"], "consent": False}, None)
+        apply_events(p, [{"kind": "trace", "module": "money_left"}] * 8 + [{"kind": "session", "visible": ["status"]}])
+        self.assertEqual(p["engagement"], {})
+        self.assertEqual(p["dimensions"]["depth"]["evidence"], [])
+        apply_events(p, [{"kind": "hide", "module": "cashflow"}])  # explicit actions still work
+        self.assertIn("cashflow", p["hidden"])
+
+    def test_locked_view_and_dimension(self):
+        self.p["ui"]["view_locked"] = True
+        apply_events(self.p, [{"kind": "trace", "module": "money_left"}] * 8)
+        self.assertIsNone(self.p["dimensions"]["depth"]["inferred_value"])
+        self.assertEqual(suggestions(self.p), [])
+        self.p["ui"]["view_locked"] = False
+        self.p["dimensions"]["depth"]["locked"] = True
+        adapt.feedback(self.p, "more")
+        self.assertEqual(mode_of(self.p["detail"]), "simple")
+
+    def test_explicit_feedback_moves_one_step(self):
+        adapt.feedback(self.p, "more")
+        self.assertEqual(mode_of(self.p["detail"]), "balanced")
+        adapt.feedback(self.p, "more")
+        self.assertEqual(mode_of(self.p["detail"]), "detailed")
+        adapt.feedback(self.p, "less")
+        self.assertEqual(mode_of(self.p["detail"]), "balanced")
+        self.assertEqual(self.p["dimensions"]["depth"]["source"], "stated")
 
     def test_used_modules_move_up_with_reason(self):
         before = room_layout(self.p, self.f)
@@ -146,12 +216,19 @@ class LayoutAndAdaptation(unittest.TestCase):
         apply_events(self.p, [{"kind": "trace", "module": "goals"}] * 6)
         layout = room_layout(self.p, self.f)
         self.assertIn("goals", [m["id"] for m in layout["modules"]])  # frequent use earns a visible slot
-        goals = next(m for m in layout["modules"] if m["id"] == "goals")
-        self.assertIn("often", goals["reason"])
+        self.assertIn("often", next(m for m in layout["modules"] if m["id"] == "goals")["reason"])
 
-    def test_hide(self):
-        apply_events(self.p, [{"kind": "hide", "module": "upcoming"}])
-        self.assertNotIn("upcoming", [m["id"] for m in room_layout(self.p, self.f)["modules"]])
+    def test_hide_and_safety_floor(self):
+        p = new_profile("X")
+        apply_answers(p, {"depth": "overview", "time": "mid", "literacy": "mid", "focus": ["spending"]}, None)
+        apply_events(p, [{"kind": "hide", "module": "kpis"}, {"kind": "hide", "module": "upcoming"},
+                         {"kind": "hide", "module": "actions"}])
+        ids = [m["id"] for m in room_layout(p, self.f)["modules"]]
+        self.assertNotIn("kpis", ids)    # no open alert → hidden as asked
+        self.assertIn("upcoming", ids)   # open 🔴 (payment reminder) → comes back
+        self.assertIn("actions", ids)    # can never be hidden
+        upcoming = next(m for m in room_layout(p, self.f)["modules"] if m["id"] == "upcoming")
+        self.assertIn("attention", upcoming["reason"])
 
 
 class Language(unittest.TestCase):
@@ -420,6 +497,96 @@ class Sections(unittest.TestCase):
             self.assertIn(m["section"], ("top", "overview", "goal", "spending", "wealth"))
             self.assertTrue(1 <= m["size"] <= 12)
         self.assertEqual(len({s["id"] for s in layout["sections"]}), len(layout["sections"]))
+
+
+class RulesAndAnalyst(unittest.TestCase):
+    """The new alert rules (R1, R3, R7, R9, R11) and the analyst metrics."""
+
+    def test_overdraft_names_the_date_and_a_step(self):
+        raw = raw_customer()
+        raw["upcoming"]["items"].append({"due_date": "2026-12-15", "debit_account_id": "ACC-PRIV", "type": "qr_bill",
+                                         "payee_name": "Steueramt", "amount": 2000.0, "currency": "CHF", "amount_chf": 2000.0,
+                                         "description": "Steuern", "source_id": "PAY-9"})
+        f = build_facts(raw, TODAY)
+        a = next(x for x in f["alerts"] if x["id"] == "shortfall-bills")
+        self.assertEqual(a["severity"], "urgent")
+        self.assertIn("15 Dec", a["title"])
+        self.assertTrue(a["step"].startswith("Ask ") or a["step"].startswith("Move "))
+
+    def test_duplicate_charge_is_urgent(self):
+        raw = raw_customer()
+        for n in (1, 2):
+            raw["bookings"].append(booking(900 + n, TODAY - timedelta(days=1), -129.0, "Digitec", "debit_card"))
+        f = build_facts(raw, TODAY)
+        a = next(x for x in f["alerts"] if x["id"].startswith("suspicious"))
+        self.assertEqual(a["severity"], "urgent")
+        self.assertEqual(len(a["booking_ids"]), 2)
+
+    def test_price_increase_only_for_fixed_amounts(self):
+        raw = raw_customer()
+        for k, amount in enumerate([49.0, 49.0, 49.0, 59.0]):
+            raw["bookings"].append(booking(800 + k, TODAY - timedelta(days=95 - 30 * k), -amount, "Fitness AG", "direct_debit"))
+        for k, amount in enumerate([118.0, 95.0, 101.0, 141.0]):  # usage-based bill: no alert
+            raw["bookings"].append(booking(850 + k, TODAY - timedelta(days=96 - 30 * k), -amount, "Stadtwerk", "direct_debit"))
+        f = build_facts(raw, TODAY)
+        ids = [a["id"] for a in f["alerts"]]
+        self.assertIn("price-Fitness AG", ids)
+        self.assertNotIn("price-Stadtwerk", ids)
+
+    def test_target_alerts_only_with_own_target(self):
+        f = {"portfolio": {"allocation": {"asset_class": [{"label": "Aktien", "value_chf": 93.0, "weight_pct": 93.0},
+                                                          {"label": "Obligationen", "value_chf": 7.0, "weight_pct": 7.0}]}}}
+        self.assertEqual(target_alerts(f, None), [])
+        alerts = target_alerts(f, {"Aktien": 0.8, "Obligationen": 0.2})
+        self.assertEqual(len(alerts), 2)
+        self.assertIn("Equities", alerts[0]["title"])
+        self.assertEqual(status_of(alerts), "attention")
+        self.assertIsNone(profiles.clean_target({"Aktien": 0.5}))  # must add up to 100%
+
+    def test_returns_and_drawdown(self):
+        raw = raw_customer()
+        # A tiny portfolio: 1000 at the start, +100 deposit, value 1150 a year later → about +4.8% money-weighted.
+        months = sorted({b["booking_date"][:7] for b in raw["bookings"]})
+        raw["portfolio"] = {"total_value_chf": 1150.0, "invested_chf": 1100.0, "allocation": {"asset_class": []}}
+        points = [{"date": f"{m}-28", "value_chf": 1000.0 + 150.0 * i / (len(months) - 1)} for i, m in enumerate(months)]
+        raw["performance"] = raw["performance_3y"] = {"points": points}
+        raw["portfolio_transactions"] = {"items": [{"trade_date": f"{months[2]}-15", "side": "buy", "amount_chf": 100.0, "fees_chf": 1.0}]}
+        f = build_facts(raw, TODAY)
+        self.assertIsNotNone(f["drawdown"])
+        self.assertLessEqual(f["drawdown"]["max_pct"], 0)
+        self.assertEqual(f["fees"][-1]["trading"] + sum(x["trading"] for x in f["fees"][:-1]), 1.0)
+        json.dumps(f)
+
+
+class PersonalFacts(unittest.TestCase):
+    def test_target_alerts_are_rebuilt_not_stacked(self):
+        from app.main import _personal  # regression: setting a target twice used to duplicate its alerts
+        f = build_facts(raw_customer(), TODAY)
+        f["portfolio"] = {"allocation": {"asset_class": [{"label": "Aktien", "value_chf": 93.0, "weight_pct": 93.0}]}}
+        p = new_profile("X")
+        p["allocation_target"] = {"Aktien": 0.5}
+        once = _personal(f, p)
+        twice = _personal(once, p)
+        self.assertEqual(sum(a["id"].startswith("target-") for a in twice["alerts"]), 1)
+        p["allocation_target"] = None
+        cleared = _personal(twice, p)
+        self.assertEqual(sum(a["id"].startswith("target-") for a in cleared["alerts"]), 0)
+        self.assertEqual(cleared["status"], f["status"])
+
+
+class Privacy(unittest.TestCase):
+    def test_export_delete_and_migration(self):
+        p = new_profile("CUST-PRIV")
+        apply_answers(p, {"depth": "overview", "focus": ["spending"]}, None)
+        exported = profiles.export(p)
+        self.assertEqual(exported["profile"]["customer_id"], "CUST-PRIV")
+        old = {"customer_id": "CUST-OLD", "onboarded": True, "detail": 0.88, "tone": "expert", "focus": ["invest"]}
+        migrated = profiles.migrate({**new_profile("CUST-OLD"), **old, "schema_version": 1})
+        self.assertEqual(migrated["schema_version"], 2)
+        self.assertEqual(mode_of(migrated["detail"]), "detailed")
+        self.assertEqual(migrated["tone"], "expert")
+        public = profiles.public(p)
+        self.assertNotIn("evidence", public["dimensions"]["depth"])
 
 
 if __name__ == "__main__":
