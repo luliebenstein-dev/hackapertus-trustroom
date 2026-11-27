@@ -67,26 +67,29 @@ export function connect({ onContext, onVisible, onStandalone }) {
 // --- Standalone demo login --------------------------------------------------------------------
 
 const DEMO = [
-  ["lukas", "Lukas Meier", "38, Zürich · well-off planner"],
-  ["jana", "Jana Widmer", "26, Bern · career starter"],
-  ["daniela", "Daniela Rüegg", "34, Winterthur · single parent"],
-  ["marco", "Marco Baumann", "46, Wädenswil · homeowner"],
+  ["daniela", "Daniela Rüegg", "34, Winterthur · getting through the month, simple and calm"],
+  ["lukas", "Lukas Meier", "38, Zürich · loves data and charts"],
+  ["jana", "Jana Widmer", "26, Bern · saving for a Tesla Model Y"],
+  ["marco", "Marco Baumann", "46, Wädenswil · homeowner with a mortgage"],
 ];
 
 export function standaloneLogin(root, onContext) {
+  const demo = params.get("demo");
   const saved = sessionStorage.getItem("tr-demo-context");
-  if (saved) return onContext(JSON.parse(saved));
+  if (saved && demo && JSON.parse(saved).demo_user === demo) return onContext(JSON.parse(saved));
   const login = async (user) => {
     const r = await fetch(`${API}/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username: user, password: `${user}2026` }) });
     if (!r.ok) throw new Error("Login failed. Is the banking API running on " + API + "?");
     const auth = await r.json();
     const system = await (await fetch(`${API}/system/info`)).json();
     const ctx = { mode: "fullpage", page: { id: "trustroom" }, access_token: auth.token, api_base_url: API, today: system.today, dashboard_id: null, customer: { customer_id: auth.customer_id }, standalone: true };
-    sessionStorage.setItem("tr-demo-context", JSON.stringify(ctx));
+    sessionStorage.setItem("tr-demo-context", JSON.stringify({ ...ctx, demo_user: user }));
+    const url = new URL(location.href);
+    url.searchParams.set("demo", user);
+    history.replaceState(null, "", url);  // a reload keeps this customer; the plain address shows the start screen
     onContext(ctx);
   };
   // ?demo=daniela logs in that demo customer directly (handy for demos and screenshots).
-  const demo = params.get("demo");
   if (DEMO.some(([user]) => user === demo)) return login(demo);
   root.replaceChildren(
     h("div", { class: "standalone" },
@@ -100,7 +103,9 @@ export function standaloneLogin(root, onContext) {
 
 export function logoutStandalone() {
   sessionStorage.removeItem("tr-demo-context");
-  location.reload();
+  const url = new URL(location.href);
+  url.searchParams.delete("demo");
+  location.assign(url);  // back to the start screen
 }
 
 export const isEmbedded = embedded;
