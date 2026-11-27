@@ -59,6 +59,16 @@ def template_headline(facts: dict, tone: str) -> str:
     return text.strip() or "No open issues."
 
 
+def _trim(text: str, limit: int) -> str:
+    """Shorten at a sentence end or word boundary, never mid-word."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    return cut[:end + 1] if end > limit // 2 else cut[:cut.rfind(" ")].rstrip(",;:—-") + "…"
+
+
 _NUMBER = re.compile(r"\d[\d'’,.]*\d|\d")
 
 
@@ -82,23 +92,56 @@ def numbers_are_grounded(text: str, source: str, allow_small: int = 0) -> bool:
     return all(n in allowed or 0 <= n <= allow_small for n in _numbers(text))
 
 
-async def narrate(facts: dict, tone: str) -> dict:
-    fallback = {"text": template_headline(facts, tone), "source": "template"}
+HEADLINE_PROMPT = """<role>
+You write the one headline at the top of a customer's personal space in their e-banking.
+</role>
+
+<rules>
+1. At most two short sentences, under 30 words, in English, addressed to the customer as "you", as one line.
+2. No greeting and no name. No lists, no line breaks.
+3. {rules}
+4. Use only what the placeholders say. No advice of your own, no credit products, no investments.
+5. Start with the most important open point. A placeholder that holds a title is the object of your sentence,
+   e.g. "First up: {{first_point}}." Never put it after a verb like "resolve" or "handle".
+6. Do not list good news. Do not count open points when there are none.
+7. Style: {tone}
+</rules>
+
+<check>Under 30 words? No greeting or name? No figure outside a placeholder? Reads like a person speaking?</check>
+
+Reply with the headline only."""
+
+CALM_HEADLINE_PROMPT = """<role>
+You write two gentle sentences for a customer who just pressed the calm button in their e-banking because money feels
+like too much right now.
+</role>
+
+<rules>
+1. In English, addressed to the customer as "you", one line, under 30 words. No greeting, no name.
+2. First sentence: acknowledge kindly that it is a lot, and that it is okay.
+3. Second sentence: only one thing for today. If {{first_point}} is listed, name it as the object, e.g.
+   "Today, just one thing: {{first_point}}." If it is not listed, say that nothing is urgent today; if
+   {{good_news}} is listed, you may add it, e.g. "Nothing is urgent today: {{good_news}}."
+4. {rules}
+5. No advice of your own, no urgency words ("must", "immediately", "urgent"), no exclamation marks.
+</rules>
+
+Reply with the two sentences only."""
+
+
+async def narrate(facts: dict, tone: str, calm: bool = False) -> dict:
+    fallback = {"text": calm_headline(facts) if calm else template_headline(facts, tone), "source": "template"}
     if not ENABLED:
         return fallback
-    slots = number_slots.for_headline(facts)
+    if calm:
+        slots = calm_slots(facts)
+        system = CALM_HEADLINE_PROMPT.format(rules=number_slots.RULES)
+    else:
+        slots = number_slots.for_headline(facts)
+        system = HEADLINE_PROMPT.format(rules=number_slots.RULES, tone=TONE_GUIDE.get(tone, TONE_GUIDE["factual"]))
     given = {"status": facts["status"], "placeholders": number_slots.for_prompt(slots)}
     messages = [
-        {"role": "system", "content": (
-            "You write the one headline at the top of a customer's personal banking space. "
-            "Write at most two short sentences in English, addressed to the customer as 'you'. "
-            f"Style: {TONE_GUIDE.get(tone, TONE_GUIDE['factual'])} "
-            f"{number_slots.RULES} "
-            "Use only what the placeholders say; add no advice and no facts of your own. "
-            "Do not recommend credit products or investments. Mention the most important open point first. "
-            "Keep it under 30 words, as a person would say it: pick at most two placeholders, use a placeholder that "
-            "holds a title (such as an open point) as part of a sentence, not as a list. Do not list good news, do "
-            "not count open points when there are none, and do not repeat the customer's name more than once.")},
+        {"role": "system", "content": system},
         {"role": "user", "content": f"Situation and placeholders (JSON): {json.dumps(given, ensure_ascii=False)}"},
     ]
     try:
@@ -108,11 +151,36 @@ async def narrate(facts: dict, tone: str) -> dict:
     except Exception as error:  # noqa: BLE001 - any model failure falls back to the template
         print(f"narrate failed: {error}", flush=True)
         return fallback
+    raw = " ".join(raw.split()).strip('"“” ')  # one line: the model sometimes writes paragraphs or quotes
+    raw = re.sub(r"^(?:hi|hello|hallo|dear)\b[^,.!]*[,.!]\s*", "", raw, flags=re.I)  # a greeting slipped in anyway
     text = number_slots.fill(raw, slots, 320)
     if not text:
         print(f"narrate rejected (figure outside a placeholder or unknown placeholder): {raw!r}", flush=True)
         return fallback | {"rejected": True}
-    return {"text": text, "source": "apertus", "model": LLM_NAME}
+    if calm and "first_point" not in slots and re.search(r"one thing|eine sache", text, re.I):
+        return fallback  # good news phrased as a task to do
+    return {"text": text[:1].upper() + text[1:], "source": "apertus", "model": LLM_NAME}
+
+
+def calm_slots(facts: dict) -> number_slots.Slots:
+    """Calm mode names only something urgent; a status ("Sparkonto: … of …") is not a thing to do today."""
+    urgent = [a for a in facts["alerts"] if a["severity"] == "urgent"]
+    good = [a for a in facts["alerts"] if a["severity"] == "good" and a["id"] == "money-lasts"]
+    out: number_slots.Slots = {}
+    if urgent:
+        out["first_point"] = number_slots.Slot(urgent[0]["title"], "The one urgent thing for today")
+    elif good:
+        out["good_news"] = number_slots.Slot(good[0]["title"], "Something that is fine")
+    return out
+
+
+def calm_headline(facts: dict) -> str:
+    slots = calm_slots(facts)
+    if "first_point" in slots:
+        return f"It's a lot right now, and that's okay. Today, just one thing: {slots['first_point'].value}."
+    if "good_news" in slots:
+        return f"It's okay to feel this way. Nothing is urgent today: {slots['good_news'].value}."
+    return "It's okay to feel this way. Nothing is urgent today."
 
 
 # --- Onboarding free text ---------------------------------------------------------------------
@@ -164,8 +232,11 @@ async def interpret(text: str) -> dict | None:
         print(f"interpret failed: {error}", flush=True)
         return fallback
     return {
-        "detail": data.get("detail") if data.get("detail") in ("simpler", "more") else None,
+        # The model reading "more" where the customer clearly wrote about stress would make the view busier:
+        # when the keyword reading says "simpler", that wins.
+        "detail": fallback["detail"] if fallback["detail"] == "simpler"
+                  else data.get("detail") if data.get("detail") in ("simpler", "more") else None,
         "focus": [t for t in data.get("focus") or [] if t in TOPICS],
         "tone": data.get("tone") if data.get("tone") in ("reassuring", "factual", "expert") else None,
-        "summary": str(data.get("summary") or "")[:200] or None, "source": "apertus",
+        "summary": _trim(str(data.get("summary") or ""), 200) or None, "source": "apertus",
     }

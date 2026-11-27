@@ -10,6 +10,7 @@ const SOURCES = {
   you: { label: "From you", short: "You" },
   learned: { label: "Learned from your use", short: "Learned" },
   import: { label: "Imported", short: "Imported" },
+  chat: { label: "From our chats", short: "Chat" },
 };
 
 /** opts: { nav(path), llm } → element; loads its own data. */
@@ -67,7 +68,7 @@ export function renderMemory(opts) {
       data.deleted ? h("p", { class: "muted small mem-restore" }, `${data.deleted} memor${data.deleted > 1 ? "ies" : "y"} from your accounts removed. `,
         h("button", { class: "link", onclick: () => run(api.memories.restore(), "Restored") }, "Restore")) : null,
       h("p", { class: "muted small" }, opts.llm
-        ? "The chat (Apertus) uses these memories as background."
+        ? "The chat (Apertus) picks the memories that fit each question and shows which ones it used. Things you mention in the chat can be saved here with one click."
         : "When Apertus is connected, the chat uses these memories as background."));
   }
 
@@ -90,6 +91,7 @@ export function renderMemory(opts) {
           m.topic ? h("span", {}, m.topic) : null,
           m.edited ? h("span", {}, " · edited by you") : null,
           m.origin ? h("span", {}, ` · from ${m.origin}`) : null,
+          m.used ? h("span", { class: "mem-used", title: m.last_used ? `Last used ${m.last_used}` : "" }, ` · used in ${m.used} chat answer${m.used > 1 ? "s" : ""}`) : null,
           m.path ? [h("span", {}, " · "), h("button", { class: "link small", onclick: () => opts.nav(m.path) }, "show source")] : null)),
       h("div", { class: "mem-tools" },
         h("button", { class: "icon-btn small", title: "Edit", "aria-label": "Edit", html: icon("edit", 15), onclick: () => { editing = m.id; paint(); } }),

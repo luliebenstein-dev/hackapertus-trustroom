@@ -139,7 +139,36 @@ def all_memories(facts: dict, profile: dict) -> list[dict]:
         items.append({"id": m["id"], "source": m["source"], "topic": m.get("topic") or "Other", "text": m["text"],
                       "origin": m.get("origin"), "created": m.get("created"), "path": None, "edited": False,
                       "editable": True})
+    usage = profile.get("memory_usage") or {}
+    for m in items:  # how often the chat (Apertus) used each memory: visible in the Memory tab
+        u = usage.get(m["id"]) or {}
+        m["used"], m["last_used"] = u.get("count", 0), u.get("last")
     return items
+
+
+_WORD = re.compile(r"[a-zäöüéèàç]{4,}")
+
+
+def relevant(facts: dict, profile: dict, question: str, k: int = 10) -> list[dict]:
+    """The memories that fit a question best: shared words (by stem), the customer's own words first."""
+    items = all_memories(facts, profile)
+    if len(items) <= k:
+        return items
+    asked = {w[:5] for w in _WORD.findall(question.lower())}
+    bonus = {"chat": 1.5, "you": 1.0, "import": 1.0, "learned": 0.3, "data": 0.0}
+
+    def score(m: dict) -> float:
+        words = {w[:5] for w in _WORD.findall(m["text"].lower())}
+        return 3 * len(asked & words) + bonus.get(m["source"], 0) + 0.1 * min(m.get("used", 0), 10)
+    return sorted(items, key=score, reverse=True)[:k]
+
+
+def record_usage(profile: dict, ids: list[str]) -> None:
+    usage = profile.setdefault("memory_usage", {})
+    for memory_id in ids:
+        entry = usage.setdefault(memory_id, {"count": 0, "last": None})
+        entry["count"] += 1
+        entry["last"] = now()
 
 
 def deleted_count(facts: dict, profile: dict) -> int:
@@ -159,7 +188,8 @@ def add(profile: dict, text: str, source: str = "you", origin: str | None = None
     if len(own) >= MAX_OWN:
         return None
     item = {"id": f"m-{uuid.uuid4().hex[:10]}", "source": source, "text": text, "created": now(),
-            "topic": "Imported" if source == "import" else "Your notes", **({"origin": origin} if origin else {})}
+            "topic": {"import": "Imported", "chat": "From our chats"}.get(source, "Your notes"),
+            **({"origin": origin} if origin else {})}
     own.append(item)
     return item
 

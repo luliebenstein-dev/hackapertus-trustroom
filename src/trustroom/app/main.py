@@ -119,10 +119,7 @@ class Onboarding(BaseModel):
 async def onboarding(body: Onboarding, authorization: str | None = Header(None)) -> dict:
     profile, facts = await _room(_token(authorization))
     interpretation = await llm.interpret(body.free_text)
-    fresh = profiles.new_profile(profile["customer_id"])
-    # Answering again changes the view, but keeps the history and the customer's memories.
-    for key in ("log", "memories", "memory_edits"):
-        fresh[key] = profile.get(key) or fresh[key]
+    fresh = profiles.carry_over(profile, profiles.new_profile(profile["customer_id"]))
     profiles.apply_answers(fresh, body.model_dump(exclude_none=True), interpretation, _account_ids(facts))
     profiles.set_complexity(fresh, facts)
     profiles.save(fresh)
@@ -284,12 +281,12 @@ async def delete_profile(authorization: str | None = Header(None)) -> dict:
 
 
 @app.get("/api/narrative")
-async def narrative(authorization: str | None = Header(None)) -> dict:
+async def narrative(authorization: str | None = Header(None), calm: bool = False) -> dict:
     profile, facts = await _room(_token(authorization))
-    tone = profiles.tone_of(profile)
-    key = (facts["customer"]["id"], facts["status"], tone, tuple(a["id"] for a in facts["alerts"]))
+    tone = "reassuring" if calm else profiles.tone_of(profile)
+    key = (facts["customer"]["id"], facts["status"], tone, calm, tuple(a["id"] for a in facts["alerts"]))
     if key not in _narrative_cache:
-        _narrative_cache[key] = await llm.narrate(facts, tone)
+        _narrative_cache[key] = await llm.narrate(facts, tone, calm=calm)
     return _narrative_cache[key]
 
 
@@ -325,6 +322,7 @@ async def compose_endpoint(body: Compose, authorization: str | None = Header(Non
 
 class Chat(BaseModel):
     messages: list[dict]
+    calm: bool = False  # the customer pressed the calm button: gentler, shorter answers
 
 
 @app.post("/api/chat")
@@ -332,7 +330,10 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
     profile, facts = await _room(_token(authorization))
     if not body.messages:
         raise HTTPException(422, "No message")
-    return await chat.answer(body.messages, facts, profile)
+    result = await chat.answer(body.messages, facts, profile, calm=body.calm)
+    if result.get("memories_used"):
+        profiles.save(profile)  # how often each memory helped, shown in the Memory tab
+    return result
 
 
 # --- Memories ------------------------------------------------------------------------------------
@@ -349,12 +350,13 @@ async def list_memories(authorization: str | None = Header(None)) -> dict:
 
 class MemoryText(BaseModel):
     text: str
+    source: str = "you"  # "you": written by the customer; "chat": suggested in the chat and confirmed by them
 
 
 @app.post("/api/memories")
 async def add_memory(body: MemoryText, authorization: str | None = Header(None)) -> dict:
     profile, facts = await _room(_token(authorization))
-    if not memory.add(profile, body.text):
+    if not memory.add(profile, body.text, source="chat" if body.source == "chat" else "you"):
         raise HTTPException(422, "The memory is empty or you have reached the limit.")
     profiles.save(profile)
     return _memories(profile, facts)

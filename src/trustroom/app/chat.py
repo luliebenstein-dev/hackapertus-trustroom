@@ -12,13 +12,17 @@ from __future__ import annotations
 import json
 import re
 
-from . import llm, memory
+from . import llm, memory, slots as number_slots
 from .profile import tone_of
 from .insights import _fmt_chf, _fmt_day, _d
 
 INTENTS: list[tuple[str, tuple[str, ...]]] = [
     ("dream", ("car", "auto", "sportwagen", "sports", "my goal", "mein ziel", "dream", "traum", "save for", "sparen für",
                "how long until", "wie lange")),
+    ("best_month", ("best month", "bester monat", "besten monat", "sparmonat", "most saved", "am meisten gespart",
+                    "best savings month", "saved the most")),
+    ("worst_month", ("worst month", "schlechtester monat", "schlechtesten monat", "most expensive month",
+                     "teuerster monat", "teuersten monat", "spent the most", "am meisten ausgegeben")),
     ("mortgage", ("mortgage", "hypothek", "tranche", "renewal", "verlänger")),
     ("portfolio", ("portfolio", "invest", "depot", "etf", "aktie", "stock", "performance", "rendite")),
     ("help", ("debt", "schulden", "counsel", "beratung", "help me", "hilfe", "can't pay", "kann nicht zahlen")),
@@ -60,10 +64,44 @@ def _month_name(ym: str | None) -> str:
     return _d(ym + "-01").strftime("%B %Y")
 
 
-def exact_answer(intent: str | None, f: dict) -> dict:
+# Words customers use for a spending category (English and German), to answer about exactly that category.
+CATEGORY_WORDS = {
+    "Eating out": ("restaurant", "eating out", "essen gehen", "auswärts", "takeaway", "lieferdienst"),
+    "Groceries": ("groceries", "grocery", "lebensmittel", "supermarkt", "migros", "coop"),
+    "Shopping": ("shopping", "kleider", "clothes", "online shop", "onlineshop"),
+    "Leisure & travel": ("leisure", "travel", "ferien", "reise", "freizeit", "holiday"),
+    "Transport & car": ("transport", "car ", "auto", "zug", "train", "benzin", "fuel"),
+    "Health & insurance": ("health", "insurance", "krankenkasse", "versicherung", "arzt", "doctor"),
+    "Phone, internet & subscriptions": ("phone", "internet", "abo", "subscription", "handy", "streaming"),
+    "Housing & energy": ("rent", "miete", "strom", "electricity", "housing", "wohnen"),
+    "Kids & family": ("kids", "kinder", "kita", "family", "familie", "school", "schule"),
+}
+
+
+def _category_in(question: str) -> str | None:
+    q = f" {question.lower()} "
+    return next((cat for cat, words in CATEGORY_WORDS.items() if any(w in q for w in words)), None)
+
+
+def exact_answer(intent: str | None, f: dict, question: str = "") -> dict:
     """Text + links, computed only from the facts."""
     today = _d(f["today"])
     ml = f["money_left"]
+    if intent in ("best_month", "worst_month"):
+        full = [m for m in f["months"] if not m["partial"]]
+        this_year = [m for m in full if m["month"].startswith(str(today.year))]
+        pool, period = (this_year, str(today.year)) if this_year else (full[-12:], "the last 12 months")
+        if not pool:
+            return {"text": "There aren't enough full months in your data yet.", "links": []}
+        if intent == "best_month":
+            m = max(pool, key=lambda x: x["net"])
+            text = (f"Your best month for saving in {period} was {_month_name(m['month'])}: you kept {_fmt_chf(m['net'])}.\n"
+                    f"Money in: {_fmt_chf(m['income'])}, money out: {_fmt_chf(m['spending'])}.")
+        else:
+            m = max(pool, key=lambda x: x["spending"])
+            text = (f"Your most expensive month in {period} was {_month_name(m['month'])}: {_fmt_chf(m['spending'])} went out.\n"
+                    f"Money in that month: {_fmt_chf(m['income'])}; kept: {_fmt_chf(m['net'])}.")
+        return {"text": text, "links": [{"label": f"Payments in {_month_name(m['month'])}", "path": m["movements_path"]}]}
     if intent == "payday" and f["payday"]:
         text = (f"After all scheduled bills, {_fmt_chf(ml['after_bills'])} remain on your {ml['account_name']} "
                 f"until payday on {_fmt_day(ml['until'], today)} ({ml['days']} days), about {_fmt_chf(ml['per_day'])} a day. "
@@ -79,6 +117,25 @@ def exact_answer(intent: str | None, f: dict) -> dict:
         total = sum(u["amount"] for u in f["upcoming_30"])
         return {"text": f"Coming up in the next 30 days ({_fmt_chf(total)} in total):\n{lines}",
                 "links": [{"label": "Open payments", "path": "/payments?tab=pending"}]}
+    if intent == "spending" and _category_in(question):
+        cat = _category_in(question)
+        last = f["categories"]["last_month"]
+        row = next((r for r in last["rows"] if r["category"] == cat), None)
+        avg = next((r for r in f["categories"]["last_3_months"]["rows"] if r["category"] == cat), None)
+        y12 = next((r for r in f["categories"]["last_12_months"]["rows"] if r["category"] == cat), None)
+        if not row and not avg:
+            return {"text": f"I found no spending on {cat.lower()} in the last three months.", "links": []}
+        spent = row["total"] if row else 0.0
+        text = f"{cat} in {_month_name(last['label'])}: {_fmt_chf(spent)}."
+        parts = []
+        if avg:
+            parts.append(f"Your average over the last three months: {_fmt_chf(avg['monthly_avg'])} a month")
+        if y12:
+            parts.append(f"over twelve months: {_fmt_chf(y12['monthly_avg'])} a month")
+        if parts:
+            text += "\n" + ", ".join(parts) + "."
+        links = [{"label": f"{cat} bookings", "path": (row or avg)["path"]}] if (row or avg) and (row or avg).get("path") else []
+        return {"text": text, "links": links}
     if intent == "spending":
         last = f["categories"]["last_month"]
         rows = last["rows"][:5]
@@ -172,7 +229,9 @@ def _context(f: dict) -> dict:
         "spending_last_month": {"month": last["label"], "total_chf": round(sum(r["total"] for r in last["rows"]), 2),
                                 "by_category": [{"category": r["category"], "chf": r["total"]} for r in last["rows"][:10]]},
         "monthly_average_last_3_months": [{"category": r["category"], "chf": r["monthly_avg"]} for r in avg["rows"][:10]],
-        "last_6_months": [{"month": m["month"], "income": m["income"], "spending": m["spending"]} for m in f["months"] if not m["partial"]][-6:],
+        # With "net", sums the model would otherwise compute itself are in the data, so the number check can verify them.
+        "last_12_months": [{"month": m["month"], "income": m["income"], "spending": m["spending"], "net": m["net"]}
+                           for m in f["months"] if not m["partial"]][-12:],
         "savings_goals": [{"account": g["account_name"], "saved": g["current"], "target": g["target"]} for g in f["goals"]],
         "personal_goal": None if not f.get("dream") else {k: f["dream"][k] for k in (
             "name", "target", "saved", "capacity", "eta_current", "plan_capacity", "eta_plan", "required_per_month", "target_date")}
@@ -185,51 +244,495 @@ def _context(f: dict) -> dict:
     }
 
 
-async def answer(messages: list[dict], f: dict, profile: dict) -> dict:
-    question = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")[:1000]
-    intent = detect_intent(question, f)
-    exact = exact_answer(intent, f)
+INVEST_WORDS = re.compile(r"\b(aktie\w*|etf\w*|fonds|obligation\w*|bonds?|stocks?|shares?|crypto\w*|bitcoin|invest\w*|"
+                          r"depot|portfolio|gold|anleihe\w*)\b", re.I)
+ADVICE_WORDS = re.compile(r"\b(should i|shall i|sollte ich|soll ich|lohnt es sich|empfiehlst|empfehlen|recommend\w*|"
+                          r"buy|kaufen|sell|verkaufen|umschichten|rebalanc\w*)\b", re.I)
+NON_ENGLISH = re.compile(r"[äöüàéèç]|\b(ich|mein|meine|wie|was|kann|ist|und|nicht|noch|wann|habe|bin|für|"
+                         r"je|mon|ma|combien|quand|est-ce|il mio|quanto|posso|quando)\b", re.I)
 
-    if not llm.ENABLED:
-        if exact["text"]:
-            return exact | {"source": "facts", "intent": intent}
-        return {"text": ("I can answer that once Apertus, the bank's own AI, is connected. Right now I can tell you "
-                         "exactly about your bills, your money until payday, your spending"
-                         + (", your goal" if f.get("dream") else "") + " and what needs attention."),
-                "links": [], "source": "facts", "intent": None, "suggestions": suggestions(f, profile)}
 
-    context = json.dumps(_context(f), ensure_ascii=False)
-    tone = llm.TONE_GUIDE[tone_of(profile)]
-    system = (
-        "You are the chat in the customer's TrustRoom, a private space inside their e-banking. "
-        f"Style: {tone} Keep answers short (at most 4 sentences or a short list). "
-        "Answer in the language of the customer's last message. "
-        "Use ONLY the facts below; every amount you mention must come from them. If the facts don't cover the "
-        "question, say so honestly. Never invent numbers. No investment advice and never suggest new loans or credit; "
-        "for debt problems point to free counselling (Budgetberatung Schweiz, Schuldenberatung Schweiz).\n"
-        f"Facts (JSON): {context}"
-    )
-    notes = memory.for_chat(f, profile)
-    if notes:
-        system += ("\nMemories about the customer (background only, written or approved by the customer; "
-                   "never use them as a source for amounts):\n" + "\n".join(f"- {n}" for n in notes))
-    history = [{"role": m["role"], "content": str(m["content"])[:1500]} for m in messages[-8:]
-               if m.get("role") in ("user", "assistant") and m.get("content")]
+def is_advice_request(question: str) -> bool:
+    """A question asking whether to buy, sell or change investments: regulated advice, never answered by the model."""
+    return bool(INVEST_WORDS.search(question) and ADVICE_WORDS.search(question))
+
+
+def advice_answer(f: dict) -> dict:
+    """No recommendation; the customer's own data and who may advise them."""
+    pf = f.get("portfolio")
+    adv = (f["customer"].get("advisor") or {})
+    text = ("I can't tell you whether to buy or sell investments: that's personal investment advice, which only a "
+            "licensed advisor may give. ")
+    if pf:
+        mix = ", ".join(f"{EN_CLASS.get(r['label'], r['label'])} {round(r['weight_pct'])}%" for r in pf["allocation"].get("asset_class") or [])
+        text += f"What your data shows: your portfolio is worth {_fmt_chf(pf['value'])}" + (f" ({mix})." if mix else ".")
+    else:
+        text += "You don't hold any investments with us at the moment."
+    if adv.get("phone"):
+        who = adv.get("name") or "the bank's advice team"
+        text += f" For advice, {who} is the right contact: {adv['phone']}."
+    links = [{"label": "Open portfolio", "path": pf["path"]}] if pf else []
+    return {"text": text, "links": links}
+
+
+EN_CLASS = {"Aktien": "equities", "Obligationen": "bonds", "Immobilien": "real estate", "Rohstoffe": "commodities"}
+
+
+async def _translate(text: str, question: str) -> str | None:
+    """Apertus puts an exact answer into the customer's language. Every number must stay exactly as it was."""
     try:
-        response = await llm._client.chat.completions.create(model=llm.LLM_NAME, temperature=0.2, max_tokens=350,
-                                                              messages=[{"role": "system", "content": system}, *history])
-        text = (response.choices[0].message.content or "").strip()
+        response = await llm._client.chat.completions.create(
+            model=llm.LLM_NAME, temperature=0, max_tokens=400,
+            messages=[{"role": "system", "content": (
+                "Translate the answer into the language of the customer's question. Keep every number, amount and date "
+                "exactly as written (also CHF and the ' separators), keep line breaks and bullet points. "
+                "Output only the translated answer.")},
+                {"role": "user", "content": f"Question: {question}\n\nAnswer:\n{text}"}])
+        out = (response.choices[0].message.content or "").strip()
+    except Exception as error:  # noqa: BLE001
+        print(f"translate failed: {error}", flush=True)
+        return None
+    lines = out.splitlines()
+    if lines and lines[0].strip().rstrip("?").lower() == question.strip().rstrip("?").lower():
+        out = "\n".join(lines[1:]).strip()  # the model sometimes repeats the question first
+    return out if out and llm.numbers_are_grounded(out, text) else None
+
+
+def _ungrounded(text: str, source: str, allow_small: int = 12) -> list[float]:
+    allowed = llm._numbers(source)
+    return sorted(n for n in llm._numbers(text) if n not in allowed and not 0 <= n <= allow_small)
+
+
+# --- The message format: a bold key, a short explanation, one step ------------------------------------
+# Every chat answer, from the data or from Apertus, has the same shape, so the customer sees the essence first:
+#   key   one short sentence, shown in bold
+#   text  1–3 sentences that explain it (shown justified)
+#   step  one concrete next step, or None
+
+def split_key(text: str) -> tuple[str, str]:
+    """An exact answer in the message format: its first line (or sentence) is the key, the rest explains it."""
+    text = (text or "").strip()
+    if "\n" in text:
+        first, rest = text.split("\n", 1)
+        return first.strip(), rest.strip()
+    parts = re.split(r"(?<=[.!?])\s+", text, maxsplit=1)
+    return parts[0].strip(), (parts[1].strip() if len(parts) > 1 else "")
+
+
+def _message(key: str, body: str, *, source: str, intent: str | None = None, step: str | None = None,
+             links: list | None = None, **extra) -> dict:
+    return {"key": key, "text": body, "step": step, "links": links or [], "source": source, "intent": intent, **extra}
+
+
+async def _exact_reply(exact: dict, question: str, intent: str | None) -> dict:
+    """Known questions: the exact answer from the data; Apertus only translates it if the customer didn't write English."""
+    text, translated = exact["text"], False
+    if llm.ENABLED and NON_ENGLISH.search(question):
+        out = await _translate(text, question)
+        if out:
+            text, translated = out, True
+    key, body = split_key(text)
+    return _message(key, body, source="facts", intent=intent, links=exact["links"], translated=translated)
+
+
+# --- Number slots for the chat --------------------------------------------------------------------------
+# Apertus sees every figure with a name and its meaning, but writes only the name ({kept_2026_07}); the code fills
+# in the value. So a correct figure can't end up next to the wrong month or account (see slots.py).
+
+def _slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:30] or "x"
+
+
+def chat_slots(f: dict, question: str, calm: bool = False) -> number_slots.Slots:
+    Slot = number_slots.Slot
+    out: number_slots.Slots = {}
+    for piece_id in ("money_left", "kpis", "goals", "dream", "mortgage", "performance"):  # the pieces' own names
+        out |= number_slots.for_piece(piece_id, f)
+    for m in [x for x in f["months"] if not x["partial"]][-6:]:
+        k, label = m["month"].replace("-", "_"), number_slots._month(m["month"])
+        out[f"in_{k}"] = Slot(_fmt_chf(m["income"]), f"Money in, {label}")
+        out[f"out_{k}"] = Slot(_fmt_chf(m["spending"]), f"Money out (spending), {label}")
+        out[f"kept_{k}"] = Slot(_fmt_chf(m["net"]), f"Money kept (in minus out), {label}")
+    k = f.get("kpis") or {}
+    if k.get("liquidity") and k.get("avg_monthly_spending_3m"):  # "how long would my money last?" (sabbatical, job loss)
+        months = int(k["liquidity"] // k["avg_monthly_spending_3m"])  # whole months: "4,9" vs "4.9" across languages
+        out["months_money_lasts"] = Slot(str(months),
+                                         "Full months the money on all accounts would last without any income, at the usual "
+                                         "spending of the last three months (pension savings not counted)")
+        out["spending_per_month_3m"] = Slot(_fmt_chf(k["avg_monthly_spending_3m"]), "Usual spending per month (last three months)")
+    if f.get("fixed_monthly"):
+        out["fixed_costs_per_month"] = Slot(_fmt_chf(f["fixed_monthly"]),
+                                            "Fixed costs per month in total (rent, insurance, subscriptions)")
+    for a in f["accounts"]:
+        out[f"balance_{_slug(a['name'])}"] = Slot(_fmt_chf(a["balance"]), f"Balance of {a['name']} today")
+    for i, u in enumerate(f["upcoming_30"][:6], start=1):
+        out[f"bill_{i}_amount"] = Slot(_fmt_chf(u["amount"]), f"Amount of the payment to {u['payee']}")
+        out[f"bill_{i}_date"] = Slot(_fmt_day(u["due_date"]), f"Due date of the payment to {u['payee']}")
+    for r in f["categories"]["last_month"]["rows"][:6]:
+        out[f"last_month_{_slug(r['category'])}"] = Slot(_fmt_chf(r["total"]), f"{r['category']}, last month")
+    for r in f["categories"]["last_3_months"]["rows"][:6]:
+        out[f"avg_month_{_slug(r['category'])}"] = Slot(_fmt_chf(r["monthly_avg"]), f"{r['category']}, average per month (last 3 months)")
+    # Calm mode: only the single most important point, so the answer can't list them all.
+    for i, a in enumerate([a for a in f["alerts"] if a["severity"] in ("urgent", "attention", "info")][:1 if calm else 4], start=1):
+        out[f"point_{i}_title"] = Slot(a["title"], f"Open point {i} ({a['severity']})")
+        out[f"point_{i}_why"] = Slot(a["simple"], f"Open point {i} explained")
+        if a.get("step"):
+            out[f"point_{i}_step"] = Slot(a["step"], f"The next step for open point {i}")
+    ml = f["money_left"]
+    for i, tok in enumerate(list(dict.fromkeys(re.findall(r"\d[\d'’.,]*", question)))[:5], start=1):
+        out[f"asked_{i}"] = Slot(tok.rstrip(".,"), "A figure the customer wrote in their message")
+        # Can they afford it? The code does the arithmetic, so the model only has to read it.
+        try:
+            price = float(re.sub(r"[’',]", "", tok.rstrip(".,")))
+        except ValueError:
+            continue
+        if f.get("payday") and 0 < price < 1_000_000:
+            left = ml["after_bills"] - price
+            out[f"left_after_asked_{i}"] = Slot(_fmt_chf(left), f"AFTER the purchase of {tok.rstrip('.,')}: left until payday (after the bills)")
+            if ml["days"]:
+                out[f"per_day_after_asked_{i}"] = Slot(_fmt_chf(left / ml["days"]),
+                                                       f"AFTER the purchase of {tok.rstrip('.,')}: left per day until payday")
+    return out
+
+
+def _slot_lines(slots: number_slots.Slots) -> str:
+    return "\n".join(f"{{{name}}} = {s.value} ({s.means})" for name, s in slots.items())
+
+
+def _tidy(text: str | None) -> str | None:
+    """'CHF {x}' with a value that already says CHF would read 'CHF CHF 125'."""
+    if not text:
+        return text
+    return re.sub(r"\bCHF\s+CHF\b", "CHF", re.sub(r"\bCHF\s*(\{[a-z0-9_]+\})", r"\1", text))
+
+
+def _copies_only(msg: dict, slots: number_slots.Slots, question: str) -> dict | None:
+    """The model wrote figures directly instead of placeholders: accept them only if each figure is exactly one of
+    the listed values (or one the customer wrote), after filling in the placeholders it did use."""
+    if unit_mismatch(msg, slots):
+        return None
+    if any(number_slots._NUMBER_WORD.search(number_slots.PLACEHOLDER.sub("", t or ""))
+           for t in (msg["key"], msg["body"], msg["step"])):  # "three open points": a count nobody checked
+        return None
+    if any(name not in slots for t in (msg["key"], msg["body"], msg["step"] or "")
+           for name in number_slots.PLACEHOLDER.findall(t)):
+        return None
+    filled = {k: (number_slots.PLACEHOLDER.sub(lambda m: slots[m.group(1)].value, v) if isinstance(v, str) else v)
+              for k, v in msg.items()}
+    allowed = " ".join(s.value for s in slots.values()) + " " + question
+    return filled if llm.numbers_are_grounded(_all_text(filled), allowed, allow_small=1) else None
+
+
+def loose_figures(msg: dict, slots: number_slots.Slots, question: str) -> list[str]:
+    """Figures and number words written outside a placeholder that aren't in the list: named in the correction."""
+    allowed = " ".join(s.value for s in slots.values()) + " " + question
+    out = []
+    for t in (msg["key"], msg["body"], msg["step"] or ""):
+        bare = number_slots.PLACEHOLDER.sub("", t)
+        out += [x for x in re.findall(r"\d[\d'’.,]*\d|\d", bare) if not llm.numbers_are_grounded(x, allowed, allow_small=1)]
+        out += [m.group(0) for m in number_slots._NUMBER_WORD.finditer(bare)]
+    return list(dict.fromkeys(out))[:8]
+
+
+def figures_in(text: str, slots: number_slots.Slots) -> list[dict]:
+    """The figures that appear in an answer, each with what it means: shown on hover in the chat."""
+    out, seen = [], set()
+    for s in sorted(slots.values(), key=lambda s: -len(s.value)):
+        meaningful = len(re.sub(r"\D", "", s.value)) >= 2 or "CHF" in s.value  # not a lone "1"
+        if meaningful and len(s.value) <= 40 and s.value in text and s.value not in seen:
+            seen.add(s.value)
+            out.append({"value": s.value, "means": s.means})
+    return out[:12]
+
+
+# A figure followed by a unit ("per day", "pro Monat") must mean that unit: catches a total written as a daily amount.
+_UNITS = {
+    "day": (re.compile(r"\s*(?:per day|a day|each day|daily|pro tag|am tag|täglich|par jour|al giorno)\b", re.I),
+            ("per day", "a day")),
+    "month": (re.compile(r"\s*(?:per month|a month|each month|monthly|pro monat|im monat|monatlich|par mois|al mese)\b", re.I),
+              ("per month", "a month", "monthly")),
+}
+
+
+def unit_mismatch(msg: dict, slots: number_slots.Slots) -> str | None:
+    """The first placeholder used with a unit its meaning doesn't have, described for the correction round."""
+    for text in (msg["key"], msg["body"], msg["step"] or ""):
+        for m in number_slots.PLACEHOLDER.finditer(text):
+            slot = slots.get(m.group(1))
+            if not slot:
+                continue
+            for unit, (pattern, words) in _UNITS.items():
+                if pattern.match(text, m.end()) and not any(w in slot.means.lower() for w in words):
+                    return f"{{{m.group(1)}}} means \"{slot.means}\", not an amount {words[0]}"
+    return None
+
+
+def _fill(msg: dict, slots: number_slots.Slots) -> dict | None:
+    """The message with every placeholder filled in, or None if any text breaks the slot rules."""
+    if unit_mismatch(msg, slots):
+        return None
+    key = number_slots.fill(msg["key"], slots, 260)
+    body = number_slots.fill(msg["body"], slots, 1000) if msg["body"] else ""
+    step = number_slots.fill(msg["step"], slots, 320) if msg["step"] else None
+    if key is None or body is None or (msg["step"] and step is None):
+        return None
+    return msg | {"key": key, "body": body, "step": step}
+
+
+def _fill_lenient(msg: dict, slots: number_slots.Slots, source: str) -> tuple[dict, bool]:
+    """Last resort: fill the known placeholders; figures written directly are only checked to exist in the data."""
+    def sub(text: str | None) -> str | None:
+        if not text:
+            return text
+        # A sentence that needs a figure we don't have is left out rather than shown with a gap.
+        sentences = [x for x in re.split(r"(?<=[.!?])\s+", text)
+                     if all(name in slots for name in number_slots.PLACEHOLDER.findall(x))]
+        return number_slots.PLACEHOLDER.sub(lambda m: slots[m.group(1)].value, " ".join(sentences)) or None
+    out = msg | {"key": sub(msg["key"]) or "Here is what I can say from your data.", "body": sub(msg["body"]) or "",
+                 "step": sub(msg["step"])}
+    return out, llm.numbers_are_grounded(_all_text(out), source, allow_small=1)
+
+
+def _same_memory(text: str, existing: list[str]) -> bool:
+    """A suggestion that says what a memory already says, also across languages (shared word stems)."""
+    stems = {w[:5] for w in re.findall(r"[a-zäöüéèàç]{4,}", text.lower())}
+    for e in existing:
+        other = {w[:5] for w in re.findall(r"[a-zäöüéèàç]{4,}", e.lower())}
+        if stems and other and len(stems & other) >= max(2, min(len(stems), len(other)) // 2):
+            return True
+    return False
+
+
+CALM_RULE = ("8. The customer pressed the calm button because they feel overwhelmed. Be especially gentle and brief: "
+             "a reassuring key of at most 10 words, a body of at most two short sentences with at most one figure, "
+             "and one small, doable step. Talk only about the single most important open point; never count or "
+             "list open points. If money is tight, mention free counselling.")
+
+SYSTEM = """<role>
+You are the chat inside the customer's TrustRoom: a private space in their e-banking, run by their own bank in
+Switzerland. You help the customer understand their own money. Nothing they tell you leaves the bank.
+</role>
+
+<rules>
+1. Answer the customer's last message. Write in the language of that message.
+2. Figures: never write a figure yourself, no digits, amounts, dates, percentages or counts, not even as words. Where a
+   figure belongs, write its placeholder from <figures> exactly, in curly braces, e.g. {{left_until_payday}}. Pick the
+   placeholder whose meaning matches what you say (the right month, the right account). If there is no placeholder for
+   it, say it in words without a figure. The figures are listed with their values so you can reason with them.
+3. No investment advice: never say whether to buy, sell or change investments. Never suggest loans or credit. If money
+   is tight or debts come up, mention free counselling (Budgetberatung Schweiz, Schuldenberatung Schweiz).
+4. Style: {tone}
+5. Can they afford something? Use {{left_after_asked_1}} and {{per_day_after_asked_1}} (what would be left after
+   the purchase). <situation> says whether it fits, computed by the bank: your answer must agree with it. If it is
+   tight, say so honestly and kindly and suggest waiting or a cheaper option.
+6. Memories make the answer personal (names, plans, worries). List the ids of the memories you actually used in
+   "memories_used". Memories are never a source for figures.
+7. If the customer tells you something new about themselves that will matter later (a plan, a person, a worry, a
+   preference), add it to "remember" as one short sentence in the third person, without figures or placeholders.
+   Not if a memory already says it. At most two; usually none.
+{calm}
+</rules>
+
+<format>
+Reply with exactly one JSON object and nothing else:
+{{"key": "...", "body": "...", "step": "..." or null, "memories_used": ["..."], "remember": ["..."]}}
+- key: the answer in one short sentence, at most 15 words. It is shown in bold.
+- body: 1 to 3 short sentences that explain or add to the key. Do not repeat the key.
+- step: one concrete next step the customer can take, in one sentence, or null.
+</format>
+
+<example>
+Question: "Can I afford a dinner out this weekend?"
+{{"key": "Yes, if you keep it small: {{left_until_payday}} must last until {{payday}}.", "body": "Everyday costs usually take about {{usual_per_day}} a day, so there is not much room.", "step": "Set yourself a limit for the evening before you go.", "memories_used": [], "remember": []}}
+</example>
+
+<check>
+Before you answer: exactly one JSON object in this shape? Key at most 15 words? No digit or number word outside a
+placeholder? Each placeholder means what your sentence says? No investment advice, no credit? Same language as the
+question?
+</check>
+
+<situation>
+{situation}
+</situation>
+
+<figures>
+{figures}
+</figures>
+
+<memories>
+{memories}
+</memories>"""
+
+
+def _fields(text: str) -> dict | None:
+    """Broken JSON (an unescaped quote, a missing comma): read the fields one by one."""
+    def field(name: str):
+        m = re.search(rf'"{name}"\s*:\s*(null|"((?:[^"\\]|\\.)*)")', text, re.S)
+        return None if not m or m.group(1) == "null" else m.group(2).replace('\\"', '"')
+    key = field("key")
+    if not key:
+        return None
+    lists = {name: re.findall(r'"((?:[^"\\]|\\.)*)"', (re.search(rf'"{name}"\s*:\s*\[(.*?)\]', text, re.S) or [None, ""])[1])
+             for name in ("memories_used", "remember")}
+    return {"key": key, "body": field("body") or "", "step": field("step"), **lists}
+
+
+def _parse(raw: str) -> dict | None:
+    """The model's reply as a message, or None if it isn't one JSON object in the required shape."""
+    raw = re.sub(r"<think>.*?</think>", "", raw or "", flags=re.S)
+    match = re.search(r"\{.*\}", raw, re.S)
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group(0), strict=False)  # tolerate line breaks inside strings
+    except json.JSONDecodeError:
+        data = _fields(match.group(0))
+    if not isinstance(data, dict) or not isinstance(data.get("key"), str) or not data["key"].strip():
+        return None
+    step = data.get("step")
+    return {
+        "key": " ".join(data["key"].split())[:260],
+        "body": " ".join(str(data.get("body") or "").split())[:1000],
+        "step": " ".join(step.split())[:320] if isinstance(step, str) and step.strip() else None,
+        "memories_used": [m for m in data.get("memories_used") or [] if isinstance(m, str)][:6],
+        "remember": [r for r in data.get("remember") or [] if isinstance(r, str)][:2],
+    }
+
+
+def _all_text(msg: dict) -> str:
+    return " ".join(x for x in (msg["key"], msg["body"], msg["step"] or "") if x)
+
+
+async def _ask(system: str, history: list[dict], extra: list[dict] | None = None) -> str:
+    try:
+        response = await llm._client.chat.completions.create(
+            model=llm.LLM_NAME, temperature=0.2, max_tokens=600,
+            messages=[{"role": "system", "content": system}, *history, *(extra or [])])
+        return (response.choices[0].message.content or "").strip()
     except Exception as error:  # noqa: BLE001
         print(f"chat failed: {error}", flush=True)
-        text = ""
-    if not text:
-        return (exact | {"source": "facts", "intent": intent}) if exact["text"] else {
-            "text": "Sorry, I couldn't reach Apertus just now. Please try again.", "links": [], "source": "error"}
-    if llm.numbers_are_grounded(text, context + " " + (exact["text"] or ""), allow_small=12):
-        return {"text": text, "links": exact["links"], "source": "apertus", "checked": True, "intent": intent}
-    if exact["text"]:
-        return exact | {"source": "facts", "intent": intent,
-                        "note": "Apertus' answer contained figures I couldn't verify, so here are the exact numbers."}
-    return {"text": text, "links": [], "source": "apertus", "checked": False, "intent": intent,
-            "note": "Some figures in this answer could not be checked against your data."}
+        return ""
 
+
+def affordability(f: dict, question: str) -> str | None:
+    """For "can I afford X?": the verdict, computed. The model only puts it into words."""
+    ml = f.get("money_left") or {}
+    tokens = re.findall(r"\d[\d'’.,]*", question)
+    if not tokens or not f.get("payday") or not ml.get("days"):
+        return None
+    try:
+        price = float(re.sub(r"[’',]", "", tokens[0].rstrip(".,")))
+    except ValueError:
+        return None
+    per_day, usual = (ml["after_bills"] - price) / ml["days"], ml.get("typical_everyday_per_day") or 0
+    if per_day < 0:
+        return "the purchase does not fit: the money would not last until payday"
+    if usual and per_day < usual * 0.8:
+        return "it is tight: what would be left per day is less than the usual everyday spending"
+    if usual and per_day < usual * 1.3:
+        return "it fits, but just: what would be left per day is close to the usual everyday spending"
+    return "it fits comfortably: what would be left per day is well above the usual everyday spending"
+
+
+def _situation(f: dict, question: str = "") -> str:
+    """What the model needs to know besides the figures, written without any figure."""
+    lines = [f"Customer: {f['customer']['first_name']}. Overall status: {f['status']}."]
+    verdict = affordability(f, question)
+    if verdict:
+        lines.append(f"If they spend the amount from their message (computed by the bank): {verdict}. "
+                     "Your key must agree with this.")
+    if f.get("dream"):
+        lines.append(f"Personal goal: {f['dream']['name']}.")
+    if f["flags"].get("tight_budget"):
+        lines.append("Money is tight at times.")
+    if f.get("portfolio"):
+        lines.append("Holds a portfolio of investments.")
+    if f.get("loans"):
+        lines.append("Has a mortgage.")
+    return " ".join(lines)
+
+
+async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = False) -> dict:
+    question = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")[:1000]
+    if is_advice_request(question):  # guardrail first: no investment advice, with or without a model
+        return await _exact_reply(advice_answer(f), question, "advice")
+    intent = detect_intent(question, f)
+    exact = exact_answer(intent, f, question)
+    # Reliability first: a question we can answer exactly gets the exact answer. Apertus answers everything else.
+    if exact["text"]:
+        return await _exact_reply(exact, question, intent)
+
+    if not llm.ENABLED:
+        return _message("I can answer that once Apertus, the bank's own AI, is connected.",
+                        "Right now I can tell you exactly about your bills, your money until payday, your spending"
+                        + (", your goal" if f.get("dream") else "") + " and what needs attention.",
+                        source="facts", suggestions=suggestions(f, profile))
+
+    picked = memory.relevant(f, profile, question)  # the memories that fit this question best
+    known = {m["id"]: m for m in picked}
+    slots = chat_slots(f, question, calm)
+    system = SYSTEM.format(
+        tone=llm.TONE_GUIDE["reassuring" if calm else tone_of(profile)], calm=CALM_RULE if calm else "",
+        situation=_situation(f, question), figures=_slot_lines(slots),
+        memories="\n".join(f"- [{m['id']}] {m['text']}" for m in picked) or "(none yet)")
+    history = [{"role": m["role"], "content": str(m["content"])[:1500]} for m in messages[-8:]
+               if m.get("role") in ("user", "assistant") and m.get("content")]
+
+    raw = await _ask(system, history)
+    if not raw:
+        return _message("Sorry, I couldn't reach Apertus just now.", "Please try again in a moment.", source="error")
+    parsed = _parse(raw)
+    if parsed:
+        parsed = parsed | {"key": _tidy(parsed["key"]), "body": _tidy(parsed["body"]), "step": _tidy(parsed["step"])}
+    msg = _fill(parsed, slots) if parsed else None
+    if msg is None and parsed:  # figures copied exactly from the list: fine, no second round needed
+        msg = _copies_only(parsed, slots, question)
+    corrected, checked = False, msg is not None
+    if msg is None:  # one correction round, naming the problem precisely
+        mismatch = unit_mismatch(parsed, slots) if parsed else None
+        problem = ("your reply was not exactly one JSON object in the required format" if parsed is None else
+                   f"{mismatch}; use the placeholder whose meaning matches your sentence" if mismatch else
+                   "these figures are not in <figures>: " + ", ".join(loose_figures(parsed, slots, question) or ["?"]) +
+                   ". Do not calculate or estimate figures yourself. Replace each one with the listed placeholder that "
+                   "means it, or leave it out")
+        retry_raw = await _ask(system, history, [
+            {"role": "assistant", "content": raw},
+            {"role": "user", "content": f"Check: {problem}. Reply again, following all rules and the format exactly."}])
+        retry = _parse(retry_raw)
+        if retry:
+            retry = retry | {"key": _tidy(retry["key"]), "body": _tidy(retry["body"]), "step": _tidy(retry["step"])}
+        filled = (_fill(retry, slots) or _copies_only(retry, slots, question)) if retry else None
+        if filled:
+            msg, parsed, corrected, checked = filled, retry, True, True
+        else:
+            parsed = retry or parsed
+    if msg is None:  # last resort: placeholders filled, direct figures only checked to exist in the data
+        source = " ".join(s.value for s in slots.values()) + " " + question
+        if parsed:
+            msg, grounded = _fill_lenient(parsed, slots, source)
+        else:
+            text = re.sub(r"<think>.*?</think>", "", raw, flags=re.S)
+            if "{" in text and '"key"' in text:  # unreadable JSON: never show it to the customer
+                return _message("Sorry, I couldn't put that into words properly.", "Please ask me again, maybe a bit differently.",
+                                source="error", suggestions=suggestions(f, profile))
+            key, body = split_key(text)
+            msg = {"key": key, "body": body, "step": None, "memories_used": [], "remember": []}
+            grounded = llm.numbers_are_grounded(_all_text(msg), source, allow_small=1)
+        checked = False
+        if not grounded:
+            msg["note"] = "Some figures in this answer could not be checked against your data."
+        else:
+            msg["note"] = "The figures in this answer exist in your data, but weren't checked for their place."
+
+    used = [known[i] for i in msg.get("memories_used", []) if i in known]
+    memory.record_usage(profile, [m["id"] for m in used])
+    existing = [m["text"] for m in memory.all_memories(f, profile)]
+    remember = [r.strip() for r in msg.get("remember", [])
+                if 3 < len(r.strip()) <= 160 and "{" not in r and not _same_memory(r, existing)
+                and llm.numbers_are_grounded(r, question)]  # never bank figures, only what the customer said
+    extra = {"checked": checked, "corrected": corrected, "figures": figures_in(_all_text(msg), slots),
+             "memories_used": [{"id": m["id"], "text": m["text"]} for m in used], "remember": remember}
+    if msg.get("note"):
+        extra["note"] = msg["note"]
+    return _message(msg["key"], msg["body"], step=msg["step"], source="apertus", intent=intent, **extra)

@@ -7,6 +7,7 @@
 
 import { api, setToken } from "./api.js";
 import { installTooltip } from "./charts.js";
+import { renderCalm } from "./calm.js";
 import { renderChat, resetChat } from "./chat.js";
 import { dreamMini, THEMES } from "./dream.js";
 import { closeComposition, composeAttr, composeTarget, initComposer, openComposition } from "./composer.js";
@@ -29,6 +30,9 @@ let tab = ["chat", "memory"].includes(params.get("tab")) ? params.get("tab") : "
 let section = params.get("section") || "overview";
 let standard = false; // showing the standard (non-personal) view
 let chatEl = null; // kept across renders so the conversation stays
+// Calm mode (the panic button): a quiet page and gentler chat answers, until the customer leaves it.
+let calm = (() => { try { return sessionStorage.getItem("tr-calm") === "1"; } catch { return false; } })() || params.get("calm") === "1";
+let calmNarrative = null;
 
 const TOPICS = { month: "Getting through the month", cushion: "Building a safety cushion", goal: "Saving for something special", spending: "Understanding where my money goes", invest: "My investments", mortgage: "My mortgage and home" };
 // No separate tone setting: the wording follows the answers about knowledge and losses (app/profile.py, tone_of).
@@ -85,6 +89,7 @@ async function load() {
   render();
   track("session", { visible: room.layout.modules.map((m) => m.id) });
   loadNarrative();
+  if (calm) loadCalmNarrative();
 }
 
 function onboarded(result) {
@@ -97,6 +102,7 @@ function onboarded(result) {
   if (result.interpretation?.summary) toast(`Understood: ${result.interpretation.summary}`);
   track("session", { visible: room.layout.modules.map((m) => m.id) });
   loadNarrative();
+  if (calm) loadCalmNarrative();
 }
 
 async function loadNarrative() {
@@ -106,6 +112,28 @@ async function loadNarrative() {
     return; // the page works without it
   }
   root.querySelectorAll(".sv-sentence, .sb-narrative").forEach((el) => { el.textContent = narrative.text; });
+}
+
+async function loadCalmNarrative() {
+  try {
+    calmNarrative = await api.narrative(true);
+  } catch {
+    calmNarrative = { text: "You're doing what you can, and that is enough. Let's look at just one thing." };
+  }
+  root.querySelectorAll(".calm-sentence").forEach((el) => { el.textContent = calmNarrative.text; });
+}
+
+function setCalm(on) {
+  calm = on;
+  try { sessionStorage.setItem("tr-calm", on ? "1" : "0"); } catch { /* private mode */ }
+  track("calm", { on });
+  if (on) {
+    tab = "room";
+    settingsOpen = false;
+    if (!calmNarrative) loadCalmNarrative();
+  }
+  render();
+  window.scrollTo(0, 0);
 }
 
 /** What the modules get. In the standard view: neutral tone, and nothing is learned from usage. */
@@ -139,7 +167,8 @@ function pack(modules) {
 function render() {
   const f = room.facts;
   const layout = standard ? room.standard_layout : room.layout;
-  document.body.dataset.mode = tab === "room" ? layout.mode : tab;
+  document.body.dataset.mode = tab === "room" ? (calm ? "calm" : layout.mode) : tab;
+  document.body.classList.toggle("calm", calm);
   document.body.classList.toggle("large-text", Boolean(room.profile.ui?.large_text));
 
   const tabButton = (id, label, ic) => h("button", { class: `tab ${tab === id ? "on" : ""}`, role: "tab", "aria-selected": tab === id ? "true" : "false",
@@ -149,17 +178,28 @@ function render() {
       h("div", { class: "eyebrow" }, iconEl("shield", 14), " Your TrustRoom"),
       h("div", { class: "room-title" }, tab === "chat" ? "Chat" : tab === "memory" ? "Memory" : standard ? "Standard view" : `For ${f.customer.first_name}`)),
     h("div", { class: "header-actions" },
+      h("button", { class: `calm-btn ${calm ? "on" : ""}`, "aria-pressed": calm ? "true" : "false",
+        title: calm ? "Leave calm mode" : "Feeling overwhelmed? A calm page with only what matters today",
+        onclick: () => setCalm(!calm) }, iconEl("heart", 16), h("span", { class: "label" }, calm ? "Calm on" : "Calm")),
       h("div", { class: "tabs", role: "tablist" }, tabButton("room", "My TrustRoom", "grid"), tabButton("chat", "Chat", "chat"), tabButton("memory", "Memory", "memory")),
-      tab === "room" ? h("button", { class: `std-toggle ${standard ? "on" : ""}`, title: standard ? "Back to my personal view" : "Show the standard view (the same for every customer)",
+      tab === "room" && !calm ? h("button", { class: `std-toggle ${standard ? "on" : ""}`, title: standard ? "Back to my personal view" : "Show the standard view (the same for every customer)",
         onclick: () => { standard = !standard; settingsOpen = false; section = "overview"; render(); window.scrollTo(0, 0); } },
         iconEl(standard ? "sparkle" : "grid", 16), h("span", { class: "label" }, standard ? "My view" : "Standard view")) : null,
       h("button", { class: "icon-btn", title: "Personalise", "aria-label": "Personalise", onclick: toggleSettings, html: icon("gear", 20) })));
 
   let content;
-  if (tab === "chat") {
+  if (tab === "room" && calm) {
+    content = [renderCalm({
+      facts: f, narrative: calmNarrative, nav: navigate, track: (kind, extra) => track(kind, extra),
+      onExit: () => setCalm(false),
+      onCalmer: () => { setCalm(false); refreshLayout(api.patch({ feedback: "less" }), "Okay, your TrustRoom stays calmer"); },
+      openChat: () => { tab = "chat"; render(); },
+    })];
+  } else if (tab === "chat") {
     chatEl ||= renderChat({
       firstName: f.customer.first_name, suggestions: room.chat_suggestions || [], llm: room.llm,
       nav: navigate, track: (kind, extra) => track(kind, extra),
+      calm: () => calm, openMemory: () => { tab = "memory"; render(); },
     });
     content = [h("div", { class: "view-chat" }, chatEl)];
   } else if (tab === "memory") {
