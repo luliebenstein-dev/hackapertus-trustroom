@@ -20,8 +20,6 @@ services:
       ADAPT_FAST: "true"
       # General knowledge from the web (app/websearch.py). Leave empty to switch web search off.
       SEARCH_URL: "http://searxng:8080"
-      # Engines SearXNG asks (DuckDuckGo and Google often block self-hosted instances with a CAPTCHA).
-      SEARCH_ENGINES: "brave,bing,yahoo"
     # Optional: LLM_BASE_URL, LLM_API_KEY, LLM_NAME for Apertus (see trustroom/.env.example).
     # Without them, headlines and onboarding notes use deterministic fallbacks.
     env_file:

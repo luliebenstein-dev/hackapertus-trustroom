@@ -137,25 +137,27 @@ class PriceQuestionTest(unittest.TestCase):
         self.assertFalse(websearch.asks_price("How long until my Tesla Model Y?", self.FACTS))
         self.assertFalse(websearch.asks_price("Where did my money go?", self.FACTS))
 
-    def test_prices_from_listings(self):
+    def test_names_with_digits_are_not_figures(self):
         from app import chat
-        results = [{"n": 1, "title": "Porsche 911 GT3 RS", "url": "https://porsche.example/x", "domain": "porsche.example",
-                    "snippet": "Der 911 GT3 RS in Bestform."},
-                   {"n": 2, "title": "PORSCHE 911 GT3 RS kaufen", "url": "https://autos.example/y", "domain": "autos.example",
-                    "snippet": "Clubsport-Paket * 2+2 Garantie * CHF 425'000.–"},
-                   {"n": 3, "title": "Occasionen", "url": "https://occ.example/z", "domain": "occ.example",
-                    "snippet": "Preisen von 153.372 CHF bis 340.980 CHF."}]
+        msg = {"key": "The GT3 RS is a track car [3].", "body": "", "step": None, "memories_used": [], "remember": []}
+        msg, slots = chat.echo_question(msg, "What does a Porsche 911 GT3 RS cost?", {})
+        self.assertNotIn("3", [s.value for s in slots.values()])  # the 3 of "GT3" is not a figure the customer wrote
+        self.assertIn("[3]", msg["key"])                           # and a citation is never echoed
 
-        def fill(key):
-            msg = {"key": key, "body": "", "step": None, "memories_used": [], "remember": []}
-            msg, slots = chat.echo_question(msg, "What does a Porsche 911 GT3 RS cost?", {})
-            return chat._fill(*chat.echo_web(msg, results, slots, price=True))
-
-        # a price from another listing than the cited one: shown with the right source, the wrong one removed
-        self.assertEqual(fill("New: CHF 425'000 [1].")["key"], "New: CHF 425'000 [2].")
-        self.assertEqual(fill("Used from CHF 153'372 to CHF 340'980 [3].")["key"], "Used from CHF 153'372 to CHF 340'980 [3].")
-        self.assertIsNone(fill("It costs from 911 to 3 [1]."))     # model numbers are never prices
-        self.assertIsNone(fill("It costs CHF 400'000 [2]."))      # in no source
+    def test_model_numbers_are_not_amounts(self):
+        from app import chat
+        q = "Ich will jetzt auf einen Porsche 911 GT3 RS sparen. Was kostet der?"
+        figures, names = chat.question_figures(q, self.FACTS)
+        self.assertEqual(figures, [])                               # live, "{asked_1}" = 911 became "the price"
+        self.assertIn("Porsche 911", names)
+        msg = {"key": "Der Porsche 911 GT3 RS kostet ab 911.", "body": "", "step": None, "memories_used": [], "remember": []}
+        msg, slots = chat.echo_question(msg, q, {})
+        self.assertIsNone(chat._fill(msg, slots))                   # "911" alone is not a figure the customer gave
+        msg = {"key": "Der Porsche 911 GT3 RS ist ein Rennwagen.", "body": "", "step": None, "memories_used": [], "remember": []}
+        self.assertEqual(chat._fill(*chat.echo_question(msg, q, {}))["key"], "Der Porsche 911 GT3 RS ist ein Rennwagen.")
+        # amounts stay figures, also in a price question
+        self.assertEqual(chat.question_figures("Kostet ein Auto für CHF 40000 zu viel?", self.FACTS)[0], ["40000"])
+        self.assertEqual(chat.question_figures("If I put aside CHF 200 every month, how much is that after a year?")[0], ["200"])
 
     def test_only_the_product_leaves_the_bank(self):
         clean = websearch.sanitize("Jana Widmer Porsche 911 GT3 RS 4919 Preis", self.FACTS, product=True)

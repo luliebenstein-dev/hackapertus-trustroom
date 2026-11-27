@@ -177,14 +177,15 @@ Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`,
   IBAN, e-mail and every name from the customer's data (their name, children, personal account names, payees, employer,
   payers) before the bank's own search service (SearXNG, self-hosted, in `docker-compose.yml`, no public port) asks the
   search engines. The customer sees the exact query and the sources under the answer and can switch web search off in
-  the settings. Figures from the web are shown only if a found source contains them exactly; the source number is
-  added where Apertus left it out. Web facts are never applied to the customer's own accounts.
+  the settings. Apertus never restates a figure from the web: it answers in its own words and picks the source
+  sentences that back it up (ids like "1.2"); the customer sees those sentences word for word with their source
+  (live, free summaries had combined correct figures into wrong statements). Web facts are never applied to the
+  customer's own accounts. Results are cached on disk for a day; `scripts/warm_search.py` asks the demo questions
+  once beforehand, in case search engines block (they did during testing; several engines are enabled).
 - **Prices of things the customer wants:** "Ich will auf einen Porsche 911 GT3 RS sparen" or "What does a Tesla Model Y
   cost?" search only the product's price ("Porsche 911 GT3 RS Preis Schweiz"), on Swiss pages, never who asks. A short
-  model number ("911") stays in the query unless it equals one of the customer's own figures. In the answer every web
-  figure must be a *price* in its source ("Porsche 911" is a model, not CHF 911); a price from another listing than the
-  one Apertus cited is shown with the right source. Engines: `SEARCH_ENGINES` (default `brave,bing,yahoo`; DuckDuckGo
-  and Google often answer self-hosted instances with a CAPTCHA).
+  model number ("911") stays in the query unless it equals one of the customer's own figures. As with every web answer, the
+  prices are shown as the sources' own sentences.
 - **Live check** (Apertus v1.5 70B and 70B-thinking, 14 math questions × 4 customers, 4 runs): correct answers from
   21% before to 96–100% (70B-thinking) and 93–95% (70B); 0 wrong figures in 224 answers, every one of 499 figures
   traceable to the bank's data or the question; the rest are honest "I can't answer that reliably yet".
