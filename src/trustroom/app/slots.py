@@ -337,4 +337,6 @@ def fill(value, slots: Slots, limit: int) -> str | None:
 
 
 def for_prompt(slots: Slots) -> list[dict]:
-    return [{"placeholder": "{" + name + "}", "means": s.means, "value": s.value} for name, s in slots.items()]
+    # Only the meaning, not the value: shown the value, models copy the figure instead of writing the placeholder
+    # (and a copied figure is rejected, because it no longer says which figure it is).
+    return [{"placeholder": "{" + name + "}", "means": s.means} for name, s in slots.items()]

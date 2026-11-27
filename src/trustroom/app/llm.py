@@ -95,7 +95,10 @@ async def narrate(facts: dict, tone: str) -> dict:
             f"Style: {TONE_GUIDE.get(tone, TONE_GUIDE['factual'])} "
             f"{number_slots.RULES} "
             "Use only what the placeholders say; add no advice and no facts of your own. "
-            "Do not recommend credit products or investments. Mention the most important open point first.")},
+            "Do not recommend credit products or investments. Mention the most important open point first. "
+            "Keep it under 30 words, as a person would say it: pick at most two placeholders, use a placeholder that "
+            "holds a title (such as an open point) as part of a sentence, not as a list. Do not list good news, do "
+            "not count open points when there are none, and do not repeat the customer's name more than once.")},
         {"role": "user", "content": f"Situation and placeholders (JSON): {json.dumps(given, ensure_ascii=False)}"},
     ]
     try:

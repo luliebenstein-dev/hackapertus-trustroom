@@ -124,6 +124,11 @@ def compose(anchor: str, facts: dict, profile: dict, *, alert_id: str | None = N
             add(p)
 
     seq = _with_help(_story_order(anchor, picked), pool, facts)
+    # What Apertus may choose from: only pieces that belong to the click (its curated links, the same topic or
+    # the open point's topic, and help). So it can reorder and pick, but never pair the portfolio with payday.
+    alert_topic = alert.get("topic") if alert else None
+    related = [p for p in pool if p in PIECES[anchor].links or anchor_topics & set(PIECES[p].topics)
+               or (alert_topic and alert_topic in PIECES[p].topics) or p in seq or (p == "support" and facts["flags"]["tight_budget"])]
     clean = clean_designs(designs)
     variants = _variants(seq, mode)
     title = alert["title"] if alert else _title(anchor, facts)
@@ -142,7 +147,7 @@ def compose(anchor: str, facts: dict, profile: dict, *, alert_id: str | None = N
         "pieces": [{"id": p, "title": _title(p, facts), "variant": variants[p],
                     "lead": None if i == 0 else PIECES[p].lead} for i, p in enumerate(seq)],
         "source": "rules",
-        "_pool": pool,  # for refine(); removed before the response leaves the server
+        "_pool": related,  # for refine(): the related pieces only; removed before the response leaves the server
     }
 
 
@@ -229,6 +234,8 @@ async def refine(base: dict, facts: dict, profile: dict, designs: list | None) -
             f"Write in English, addressed to the customer as 'you'. Style: {tone} "
             f"{number_slots.RULES} The intro may use the clicked block's placeholders; the lead of a block only "
             "that block's own placeholders. Add no advice and no facts of your own. "
+            "Talk to the customer about their money, never about the page: do not mention blocks, pieces, cards, "
+            "modules or what they clicked. "
             "Never suggest loans, credit or investments. "
             f"Answer with JSON only, exactly this shape: {schema}")},
         {"role": "user", "content": (
