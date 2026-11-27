@@ -114,6 +114,31 @@ def _cashflow(f: dict) -> Slots:
     }
 
 
+def _last_full_month(f: dict) -> Slots:
+    full = [m for m in f["months"] if not m["partial"]]
+    if not full:
+        return {}
+    m = full[-1]
+    return {
+        "flow_month": Slot(_month(m["month"]), "The last full month"),
+        "flow_in": Slot(_chf(m["income"]), "Money in during that month"),
+        "flow_out": Slot(_chf(m["spending"]), "Money out during that month (without transfers to own accounts)"),
+        "flow_left": Slot(_chf(m["income"] - m["spending"]), "What was left in that month (in minus out)"),
+    }
+
+
+def _last_12_months(f: dict) -> Slots:
+    k = f["kpis"]
+    out = {
+        "income_12m": Slot(_chf(k["income_12m"]), "Money in over the last 12 full months"),
+        "spending_12m": Slot(_chf(k["spending_12m"]), "Money out over the last 12 full months"),
+        "kept_12m": Slot(_chf(k["income_12m"] - k["spending_12m"]), "What was kept over the last 12 full months"),
+    }
+    if k.get("savings_rate_12m") is not None:
+        out["savings_rate_12m"] = Slot(_pct(k["savings_rate_12m"]), "Share of income kept over the last 12 full months")
+    return out
+
+
 def _goal(f: dict) -> Slots:
     d = f.get("dream")
     if not d:
@@ -235,7 +260,16 @@ PIECE_SLOTS: dict[str, Callable[[dict], Slots]] = {
     "networth": _assets, "yearly": _assets, "wealth_mix": _assets, "kpis": _kpis,
     "performance": _portfolio, "depot_split": _portfolio, "allocation": _portfolio,
     "fees": _fees,
-    # "support" has no figures on purpose.
+    # Design-system pieces that show the same data as a piece above share its slots.
+    "traffic_light": _open_points, "alert_log": _open_points,
+    "month_end": _money_left, "balance_forecast": _money_left, "payday_countdown": _money_left,
+    "bills_calendar": _upcoming, "goal_ring": _goal, "wealth_forecast": _assets,
+    "invest_simple": _portfolio, "contrib_area": _portfolio,
+    "loan_simple": _mortgage, "loan_maturity": _mortgage, "rate_sensitivity": _mortgage,
+    "cashflow_waterfall": _last_full_month, "year_summary": _last_12_months,
+    # No figures on purpose: "support"; and pieces whose figures differ from every slot above, so a shared slot
+    # would say something else than the piece shows (top_spend leaves fixed costs out, the trends and the heatmap
+    # are time series, …). Give them their own slot function when needed.
 }
 
 

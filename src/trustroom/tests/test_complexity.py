@@ -43,5 +43,21 @@ class ComplexityAndTone(unittest.TestCase):
         self.assertNotIn("tone", p["answers"])
 
 
+
+class PieceLevels(unittest.TestCase):
+    def test_every_piece_has_a_known_level(self):
+        from app.pieces import LEVELS, PIECES
+        for piece_id, piece in PIECES.items():
+            self.assertIn(piece.level, LEVELS, piece_id)
+
+    def test_advanced_pieces_only_in_the_detailed_view(self):
+        from app.pieces import fits_mode
+        self.assertFalse(fits_mode("spending_heatmap", "simple"))
+        self.assertFalse(fits_mode("spending_heatmap", "balanced"))
+        self.assertTrue(fits_mode("spending_heatmap", "detailed"))
+        self.assertTrue(fits_mode("balance_forecast", "simple"))  # one level above the view is fine
+        self.assertFalse(fits_mode("bills_calendar", "simple"))
+
+
 if __name__ == "__main__":
     unittest.main()

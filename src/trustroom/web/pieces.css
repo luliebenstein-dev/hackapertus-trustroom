@@ -24,14 +24,16 @@
 .sev-urgent .pc-pill { color: var(--urgent); } .sev-attention .pc-pill { color: var(--attention); } .sev-info .pc-pill { color: var(--info); }
 
 /* Goal pace */
-.pc-pace { display: grid; gap: 6px; justify-items: start; }
-.pc-pace-row { width: 100%; display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: baseline; padding: 9px 12px; border-radius: 10px; background: var(--surface-muted); }
+.pc-pace { display: grid; gap: 6px; }
+.pc-pace > .btn { justify-self: start; }
+.pc-pace-row { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; padding: 9px 12px; border-radius: 10px; background: var(--surface-muted); }
+.pc-pace-label { flex: 1 1 110px; }
 .pc-pace-row.plan { background: var(--primary-soft); }
 .pc-pace-row.target { background: transparent; border: 1px dashed var(--border-strong); }
 .pc-pace-label { font-weight: 600; }
 
 /* Milestones */
-.pc-steps { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pc-steps { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; }
 .pc-steps li { display: grid; gap: 2px; padding: 10px; border-radius: 10px; background: var(--surface-muted); }
 .pc-steps li.done { background: var(--good-bg); } .pc-steps li.done .muted { color: var(--good); }
 .pc-steps li.next { background: var(--primary-soft); outline: 2px solid var(--primary); outline-offset: -2px; }
@@ -47,3 +49,94 @@
 /* Depot split, wealth mix */
 .pc-split-bar { display: flex; height: 32px; border-radius: 6px; overflow: hidden; background: var(--border); }
 .pc-split-bar span { display: block; height: 100%; }
+.pc-steps .num { text-align: left; }
+
+/* Traffic light: No worries / Look into this / Do this now */
+.pc-light { display: grid; gap: 10px; }
+.pc-light-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pc-light-steps li { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-radius: 12px; background: var(--surface-muted); color: var(--muted); }
+.pc-light-steps li > span:nth-child(2) { display: grid; flex: 1; }
+.pc-light-dot { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--border); color: #fff; flex: none; }
+.pc-light-steps li.on { color: var(--text); font-size: 1.08em; }
+.pc-light-steps li.on.pc-sev-good { background: var(--good-bg); } .pc-light-steps li.on.pc-sev-good .pc-light-dot { background: var(--good); }
+.pc-light-steps li.on.pc-sev-attention { background: var(--attention-bg); } .pc-light-steps li.on.pc-sev-attention .pc-light-dot { background: var(--attention); }
+.pc-light-steps li.on.pc-sev-urgent { background: var(--urgent-bg); outline: 2px solid var(--urgent); outline-offset: -2px; } .pc-light-steps li.on.pc-sev-urgent .pc-light-dot { background: var(--urgent); }
+.pc-light-n { font-size: 12px; font-weight: 700; min-width: 22px; height: 22px; border-radius: 11px; background: var(--surface); display: inline-flex; align-items: center; justify-content: center; }
+
+/* Yes / tight answer, goal ring */
+.pc-answer, .pc-ring { display: flex; gap: 16px; align-items: flex-start; }
+.pc-answer p, .pc-ring p { margin: 4px 0 0; }
+.pc-answer-icon { width: 48px; height: 48px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; flex: none; }
+.pc-answer.yes .pc-answer-icon { background: var(--good); } .pc-answer.tight .pc-answer-icon { background: var(--attention); }
+.pc-answer-word { font-size: 1.3em; }
+.pc-ring .btn { margin-top: 10px; }
+
+/* Horizontal bars, legends, selects */
+.pc-hbars { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.pc-hbars li { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+.pc-hbars .pc-hbar { grid-column: 1 / -1; }
+.pc-hbar { display: block; height: 10px; border-radius: 5px; background: var(--surface-muted); overflow: hidden; }
+.pc-hbar > span { display: block; height: 100%; border-radius: 5px; }
+.pc-neg { background: var(--urgent); }
+.pc-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 6px; }
+.pc-select { max-width: 100%; font: inherit; min-height: 34px; padding: 0 8px; border-radius: 8px; border: 1px solid #7f8a90; background: var(--surface); color: var(--text); }
+.pc-select-label { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 8px; align-items: center; margin-bottom: 8px; }
+.pc-neg-text { color: var(--urgent); }
+
+/* Countdown, checklist, cushion months */
+.pc-count { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.pc-count-n { font-size: 48px; font-weight: 800; line-height: 1; color: var(--primary); font-variant-numeric: tabular-nums; }
+.pc-count-unit { font-weight: 600; color: var(--primary); margin-right: 6px; }
+.pc-count p { margin: 2px 0 0; }
+.pc-checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pc-checklist li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; }
+.pc-checklist li.ok { background: var(--good-bg); } .pc-checklist li.miss { background: var(--attention-bg); }
+.pc-check { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; flex: none; }
+.ok .pc-check { background: var(--good); } .miss .pc-check { background: var(--attention); }
+.pc-months { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 4px 0 8px; }
+.pc-months span { height: 34px; border-radius: 8px; background: var(--surface-muted); display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); position: relative; overflow: hidden; }
+.pc-months span.full { background: var(--primary); color: #fff; }
+.pc-months span.part { background: linear-gradient(90deg, var(--primary) var(--part), var(--surface-muted) var(--part)); }
+
+/* Alert log tags */
+.pc-tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.pc-tag-urgent { color: var(--urgent); background: var(--urgent-bg); } .pc-tag-attention { color: var(--attention); background: var(--attention-bg); }
+.pc-tag-info { color: var(--info); background: var(--info-bg); } .pc-tag-good { color: var(--good); background: var(--good-bg); }
+
+/* Bills calendar */
+.pc-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 8px; }
+.pc-cal-head { font-size: 11px; color: var(--muted); text-align: center; }
+.pc-cal-day { min-width: 0; overflow: hidden; min-height: 46px; border-radius: 8px; background: var(--surface-muted); padding: 4px 5px; display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
+.pc-cal-day.past { opacity: .4; }
+.pc-cal-day.today { outline: 2px solid var(--primary); outline-offset: -2px; }
+.pc-cal-day.bill { background: var(--attention-bg); }
+.pc-cal-day.pay { background: var(--good-bg); }
+.pc-cal-n { font-weight: 600; }
+.pc-cal-amt { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; color: var(--attention); font-variant-numeric: tabular-nums; }
+.pc-cal-amt.pay { color: var(--good); }
+
+/* Fit the card, not the window: every module is a size container, so pieces (and the dashboard modules)
+   rearrange when a card is narrow, e.g. in a side panel, a composed page or the gallery. */
+.module { container-type: inline-size; }
+.pc-scroll { overflow-x: auto; max-width: 100%; }
+.pc-table td, .pc-table th { overflow-wrap: anywhere; }
+.trace { overflow-wrap: anywhere; text-align: left; }
+@container (max-width: 560px) {
+  .dream { grid-template-columns: minmax(0, 1fr); }
+  .milestones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 380px) {
+  .sb-chip { white-space: normal; }
+  .seg { flex-wrap: wrap; }
+  .pc-cal { gap: 2px; } .pc-cal-day { padding: 3px; min-height: 40px; } .pc-cal-amt { font-size: 9px; }
+  .pc-table { font-size: 12px; }
+}
+.pc-ring { flex-wrap: wrap; }
+.breakdown .row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.road-flag { right: 0; }
+@container (max-width: 380px) { .sb-text { min-width: 0; } }
+
+/* Plots keep a readable size: in a narrow card they scroll sideways instead of shrinking the text away. */
+.pc-plot { overflow-x: auto; max-width: 100%; }
+.pc-plot > svg { min-width: 420px; }
+.pc-plot.fit > svg { min-width: 0; }

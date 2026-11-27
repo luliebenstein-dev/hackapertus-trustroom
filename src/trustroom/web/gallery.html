@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TrustRoom pieces: gallery</title>
+    <link rel="stylesheet" href="static/styles.css" />
+    <link rel="stylesheet" href="static/pieces.css" />
+    <style>
+      .gal-bar { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 12px 0; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+      .gal-bar label { font-size: 12px; font-weight: 600; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+      .gal-bar select { font: inherit; min-height: 38px; padding: 0 10px; border-radius: 10px; border: 1px solid #7f8a90; background: var(--surface); }
+      #app { max-width: none; }
+      .gal-scroll { overflow-x: auto; }
+      .gal-scroll > * { min-width: 1600px; }
+      .gal-head, .gal-cols { display: grid; grid-template-columns: repeat(3, minmax(270px, 1fr)) repeat(2, minmax(470px, 1.7fr)); gap: 14px; }
+      /* cards never get narrower than ~260px: on small screens the grid scrolls sideways instead */
+      .gal-head, .gal-cols { min-width: 1800px; }
+      body { overflow-x: auto; }
+      .gal-head { position: sticky; top: 64px; z-index: 4; background: var(--bg); padding: 6px 0; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+      .gal-head span { display: none; }
+      .gal-row { border-top: 1px solid var(--border); padding: 14px 0 18px; }
+      .gal-topic { font-size: 15px; margin: 0 0 10px; }
+      .gal-col { display: grid; gap: 16px; align-content: start; min-width: 0; }
+      @media (max-width: 900px) { .gal-head { display: none; } .gal-cols { grid-template-columns: minmax(0, 1fr); } }
+      .gal-meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+      .gal-id { font-family: ui-monospace, monospace; background: var(--surface-muted); padding: 2px 6px; border-radius: 6px; color: var(--text); }
+      .gal-new { font-weight: 700; color: var(--primary); background: var(--primary-soft); padding: 2px 8px; border-radius: 999px; }
+      .gal-none { opacity: .6; }
+      .gal-count { margin-left: auto; font-size: 13px; color: var(--muted); }
+    </style>
+  </head>
+  <body>
+    <div id="app"><div class="loading"><span class="spinner"></span>Loading the pieces…</div></div>
+    <script type="module" src="static/js/gallery.js"></script>
+  </body>
+</html>
