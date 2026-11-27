@@ -13,15 +13,28 @@ class ParseTest(unittest.TestCase):
                      "Ab jetzt spare ich auf eine Rolex", "Mein Ziel ist jetzt ein E-Bike", "Change my goal to a Rolex",
                      "Setz mein Sparziel auf 30'000 Franken", "Lösch mein Ziel", "Mein neues Sparziel ist ein Haus"]:
             self.assertTrue(g.wants_change(text), text)
+        for text in ["Ich will mein Ziel auf einen Porsche Panamera ändern", "Kannst du mein Ziel auf eine Rolex ändern?",
+                     "Mach die Weltreise zu meinem Ziel", "Vespa als neues Ziel", "Ziel: E-Bike für 3500 CHF",
+                     "Mein Ziel sind 10000 Bigmacs, geht das?", "Kannst du mein Ziel ändern?"]:
+            self.assertTrue(g.wants_change(text), text)
         for text in ["Wie lange bis zu meinem Ziel?", "Was kostet ein Porsche Panamera?", "Wo ging mein Geld hin?",
-                     "Überweise CHF 50 an Max"]:
+                     "Überweise CHF 50 an Max", "Wann erreiche ich mein Ziel?", "Wie viel fehlt noch bis zum Ziel?"]:
             self.assertFalse(g.wants_change(text), text)
 
     def test_name_amount_date(self):
-        self.assertEqual(g.parse("Ändere mein Ziel auf einen Porsche Panamera"),
+        pick = lambda d: {k: d[k] for k in ("name", "amount", "target_date")}  # noqa: E731
+        self.assertEqual(pick(g.parse("Ändere mein Ziel auf einen Porsche Panamera")),
                          {"name": "Porsche Panamera", "amount": None, "target_date": None})
-        self.assertEqual(g.parse("Neues Ziel: Weltreise für CHF 20'000 bis Juni 2028"),
+        self.assertEqual(pick(g.parse("Neues Ziel: Weltreise für CHF 20'000 bis Juni 2028")),
                          {"name": "Weltreise", "amount": 20000.0, "target_date": "2028-06"})
+        # live: the whole sentence had become the name ("Sind 10000 Bigmacs, geht das")
+        big = g.parse("Mein Ziel sind 10000 Bigmacs, geht das?")
+        self.assertEqual((big["name"], big["quantity"], big["item"]), ("10'000 Bigmacs", 10000, "Bigmacs"))
+        self.assertEqual(g.parse("Ich will mein Ziel auf einen Porsche Panamera ändern")["name"], "Porsche Panamera")
+        self.assertEqual(g.parse("Mach die Weltreise zu meinem Ziel")["name"], "Weltreise")
+        self.assertEqual(g.parse("Vespa als neues Ziel")["name"], "Vespa")
+        self.assertEqual(g.parse("Ich will jetzt lieber auf ein Motorrad sparen statt auf den Tesla")["name"], "Motorrad")
+        self.assertIsNone(g.parse("Kannst du mein Ziel ändern?")["name"])
         self.assertEqual(g.parse("Ab jetzt spare ich auf eine Rolex Submariner.")["name"], "Rolex Submariner")
         self.assertEqual(g.parse("Change my goal to a new e-bike for 3000 CHF")["name"], "E-bike")
         only_amount = g.parse("Setz mein Sparziel auf 30'000 Franken")

@@ -14,6 +14,7 @@ customer can never read or change another customer's profile.
 from __future__ import annotations
 
 import json
+import re
 import time
 from datetime import date
 from pathlib import Path
@@ -23,9 +24,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, bank, chat, goalchat, llm, memory, profile as profiles, purchase, transfers
+from . import adapt, bank, basics_de, chat, goalchat, llm, memory, profile as profiles, purchase, spending, transfers
 from . import compose as composer
-from .insights import build_facts, plan_goal, status_of, target_alerts
+from .insights import _fmt_chf as _chf, build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
 
 WEB = Path(__file__).resolve().parent.parent / "web"
@@ -344,6 +345,17 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
         return result
     if transfers.is_request(str(question)[:600]):  # "Überweise 50 an …": a card to check and confirm, nothing is sent
         return await transfers.from_chat(str(question)[:600], facts, token)
+    # Everyday questions in German (Zahltag, Rechnungen, Bin ich okay?, Ziel, …): written in German by the code, instantly.
+    if not body.calm:
+        basic = basics_de.answer(str(question)[:600], facts)
+        if basic:
+            return basic
+    # Spending and income ("Wie viel habe ich im Oktober für Restaurants ausgegeben?"): exact, from the bookings.
+    if spending.wanted(str(question)[:600]) and not purchase.given_price(str(question)[:600]):
+        spent = spending.answer(str(question)[:600], facts)
+        if spent:
+            spent["suggestions"] = spending_suggestions(str(question))
+            return spent
     # "Was kostet ein Porsche Panamera, kann ich ihn mir leisten, wie spare ich darauf?": prices, affordability and
     # the plan are computed by the bank (app/purchase.py); if no price is found, the normal chat answers.
     if not body.calm and profile.get("ui", {}).get("web_search", True) and purchase.wanted(str(question)[:600], facts):
@@ -351,9 +363,43 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
         if bought:
             return bought
     result = await chat.answer(body.messages, facts, profile, calm=body.calm)
+    if result.get("source") == "error":
+        return no_model_answer(str(question), facts)  # Apertus didn't answer (in time): never an error, what's certain
     if result.get("memories_used"):
         profiles.save(profile)  # how often each memory helped, shown in the Memory tab
     return result
+
+
+def _german(text: str) -> bool:
+    return bool(re.search(r"[äöü]|\b(ich|mich|mir|mein\w*|wie|was|wann|wo|viel|habe|kann|bitte|und|ist|der|die|das)\b", text, re.I))
+
+
+def spending_suggestions(question: str) -> list[str]:
+    if _german(question):
+        return ["Wofür gebe ich am meisten aus?", "Wie viel habe ich diesen Monat ausgegeben?", "Wo kann ich sparen?",
+                "Wie hoch sind meine Fixkosten?"]
+    return ["What do I spend the most on?", "How much did I spend this month?", "Where can I save?", "What are my fixed costs?"]
+
+
+def no_model_answer(question: str, facts: dict) -> dict:
+    """When Apertus doesn't answer in time: no error message, but what the bank knows for sure, and what to ask."""
+    de = _german(question)
+    ml, lines = facts.get("money_left") or {}, []
+    if facts.get("payday") and ml.get("until"):
+        day = date.fromisoformat(ml["until"]).strftime("%d.%m." if de else "%d %b")
+        lines.append(f"Bis zum Zahltag am {day} bleiben nach den Rechnungen {_chf(ml['after_bills'])}." if de else
+                     f"Until payday on {day}, {_chf(ml['after_bills'])} remain after your bills.")
+    open_points = [a for a in facts.get("alerts", []) if a["severity"] in ("urgent", "attention")]
+    if open_points:
+        n = len(open_points)
+        lines.append((f"{n} offene{'r' if n == 1 else ''} Punkt{'' if n == 1 else 'e'}, oben in deiner Übersicht." if de else
+                      f"Open: {open_points[0]['title']}" + (f" (+{n - 1} more)." if n > 1 else ".")))
+    key = ("Darauf habe ich gerade keine Antwort, die ich mit deinen Zahlen belegen kann." if de else
+           "I don't have an answer to that right now that I can back with your figures.")
+    return {"key": key, "text": "\n".join(lines), "step": ("Frag mich gern konkreter, z. B. nach einem Monat, einer Kategorie oder deinem Ziel."
+                                                          if de else "Ask me something more specific, e.g. about a month, a category or your goal."),
+            "links": [], "source": "facts", "intent": "fallback",
+            "suggestions": spending_suggestions(question)[:2] + (["Ändere mein Ziel auf …"] if de else ["Change my goal to …"])}
 
 
 # --- Transfers: prepared and checked here, sent only on the customer's click (app/transfers.py) ----------

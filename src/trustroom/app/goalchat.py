@@ -21,18 +21,37 @@ from .purchase import _goal_account, _kind, _month, _span, given_price, look_up
 
 _GOAL = r"(?:spar)?(?:ziel|goal|sparziel|savings goal)"
 _PATTERNS = [
+    # verb at the end: "Ich will mein Ziel auf X ändern", "Kannst du mein Sparziel zu X machen?"
+    re.compile(r"\b" + _GOAL + r"\s+(?:auf|zu|in|zum|zur|to|into)\s+(?P<name>.+?)\s+(?:ab)?(?:ändern|aendern|umändern|setzen|"
+               r"wechseln|umstellen|stellen|machen|anpassen|change|set|switch)\b", re.I),
+    # "Mach den Porsche zu meinem Ziel", "Porsche Panamera als neues Ziel", "Make the Rolex my goal"
+    re.compile(r"^(?:\s*(?:bitte|please)\s+)?(?:mach\w*|nimm|nehm\w*|setz\w*|make|take|use|set)\s+(?P<name>(?:(?!\b(?:ziel|goal)\b).)+?)\s+"
+               r"(?:als|zu|zum|as|to)\s+(?:meinem|meinen|mein|my)?\s*(?:neuen?|neues|new)?\s*" + _GOAL + r"\b", re.I),
+    re.compile(r"^\s*(?P<name>(?:(?!\b(?:ziel|goal|wie|was|wann|how|what|when)\b).)+?)\s+(?:als|as)\s+(?:mein\w*\s+|my\s+)?(?:neues?\s+|new\s+)?"
+               + _GOAL + r"\s*[.!]?\s*$", re.I),
+    # "Ziel: X", "Neues Sparziel = X", "Ziel wechseln: X"
+    re.compile(r"^\s*(?:neues?\s+|new\s+)?" + _GOAL + r"(?:\s+(?:wechseln|ändern|setzen|change|set))?\s*[:=]\s*(?P<name>.+)", re.I),
+    # "Ich will jetzt/lieber/stattdessen auf X sparen (statt …)", "I want to save for X instead"
+    re.compile(r"\bich\s+(?:will|möchte|moechte|würde|wuerde)\b.{0,15}?\b(?:jetzt|nun|lieber|stattdessen|ab jetzt|ab sofort|neu)\b"
+               r".{0,10}?\b(?:auf|für)\s+(?P<name>.+?)\s+sparen\b", re.I),
+    re.compile(r"\bi\s+(?:want|would like|'d like)\s+to\s+save\s+(?:up\s+)?for\s+(?P<name>.+?)\s+(?:instead|now|from now on)\b", re.I),
     # "Ändere mein Ziel auf X", "Setz mein Sparziel zu X", "Change my goal to X"
     re.compile(r"\b(?:änder\w*|aender\w*|wechsl\w*|setz\w*|stell\w*|mach\w*|change|set|switch|update|make)\b.{0,25}?\b"
                + _GOAL + r"\b\s*(?:auf|zu|in|zum|zur|to|into|:|=)?\s*(?P<name>.+)", re.I),
     # "Mein (neues) Ziel ist (jetzt) X", "My new goal is X"
-    re.compile(r"\b(?:mein|meine|my)\s+(?:neues?\s+|new\s+)?" + _GOAL + r"\s+(?:ist|is|soll|wird|should be|will be)\s+"
+    re.compile(r"\b(?:mein|meine|my)\s+(?:neues?\s+|new\s+)?" + _GOAL + r"\s+(?:ist|sind|wäre|wären|is|are|soll|sollen|wird|werden|should be|will be)\s+"
                r"(?:ab jetzt\s+|jetzt\s+|nun\s+|now\s+|from now on\s+)?(?:sein\s+)?(?P<name>.+)", re.I),
     # "Neues Ziel: X", "New goal: X"
     re.compile(r"\b(?:neues?|new)\s+" + _GOAL + r"\s*[:=\-–]?\s*(?P<name>.+)", re.I),
     # "Ab jetzt spare ich auf X", "From now on I save for X", "Stattdessen will ich für X sparen"
     re.compile(r"\b(?:ab jetzt|von jetzt an|ab sofort|stattdessen|from now on|instead)\b.{0,30}?\b(?:auf|für|for)\s+(?P<name>.+)", re.I),
     re.compile(r"\b(?:spar\w*|save|saving)\b.{0,15}?\b(?:ab jetzt|ab sofort|stattdessen|from now on|instead)\b\s+(?:auf|für|for)\s+(?P<name>.+)", re.I),
+    # no name yet: "Kannst du mein Ziel ändern?", "Ich will ein neues Ziel" -> asks what it should be
+    re.compile(r"\b" + _GOAL + r"\s+(?:ändern|aendern|wechseln|anpassen|tauschen|change|switch)(?P<name>)\b"
+               r"|\b(?:ein|einen|a)\s+(?:neues|anderes|new|different)\s+" + _GOAL + r"(?P<name2>)\b", re.I),
 ]
+# "10000 Bigmacs" (a name that starts with a count): the count times the price of one
+_QUANTITY = re.compile(r"^(\d{1,3}(?:[’'.,]\d{3})+|\d{2,7})\s+(?:x\s+|mal\s+|stück\s+)?(?P<item>[^\d].*)$", re.I)
 _REMOVE = re.compile(r"\b(?:lösch\w*|loesch\w*|entfern\w*|remove|delete|clear)\b.{0,20}\b" + _GOAL + r"\b|\b"
                      + _GOAL + r"\b.{0,15}\b(?:löschen|entfernen|remove|delete)\b|\bkein (?:spar)?ziel mehr\b|\bno goal\b", re.I)
 _AMOUNT = re.compile(r"\s*(?:für|for|um|zu|at|à|mit|with|von|of)?\s*(?:CHF|SFr\.?|Fr\.)\s?\d[\d’'.,]*(?:\.[-–]+)?"
@@ -47,7 +66,14 @@ MONTHS = {m: i for i, ms in enumerate([("jan", "januar", "january"), ("feb", "fe
                                        ("nov", "november"), ("dez", "dezember", "dec", "december")], start=1) for m in ms}
 
 
+_QUESTION = re.compile(r"^\s*(?:wie|was|wann|wo|warum|wieviel|how|what|when|where|why|ist|is|habe|have)\b.*\?\s*$", re.I)
+_ASKING = re.compile(r"\b(wie lange|wann erreiche|how long|when will i|wie weit|how far|wie viel fehlt|how much is left)\b", re.I)
+
+
 def wants_change(text: str) -> bool:
+    """A wish to change (or remove) the goal, not a question about it ("Wie lange bis zu meinem Ziel?")."""
+    if _ASKING.search(text) or (_QUESTION.search(text) and not re.search(r"\b(kannst du|könntest du|can you|could you)\b", text, re.I)):
+        return False
     return bool(_REMOVE.search(text) or any(p.search(text) for p in _PATTERNS))
 
 
@@ -65,10 +91,12 @@ def parse(text: str) -> dict:
     if _REMOVE.search(text):
         return {"remove": True}
     m = next((p.search(text) for p in _PATTERNS if p.search(text)), None)
-    rest = m.group("name") if m else ""
+    rest = next((v for v in m.groupdict().values() if v), "") if m else ""
+    rest = re.sub(r"(?:,(?!\d)|[;?!]|\s[-–]\s|\b(?:geht das|ist das möglich|ist das ok|okay|danke|thanks|is that ok)\b).*$", "", rest, flags=re.I)
     amount = given_price(rest) or given_price(text)
     when = _target_date(rest)
     name = _DATE.sub(" ", _AMOUNT.sub(" ", rest))
+    name = re.split(r"\s+\b(?:statt|anstatt|anstelle|instead of|rather than)\b|\s+\b(?:zu|als|as|to)\s+(?:meinem|mein|my)\b", name, flags=re.I)[0]
     for _ in range(3):
         name = _TAIL.sub("", _ARTICLE.sub("", name.strip())).strip()
     name = re.sub(r"\s+", " ", name).strip(" -–")
@@ -76,7 +104,13 @@ def parse(text: str) -> dict:
         name = None
     elif name[0].islower():
         name = name[0].upper() + name[1:]
-    return {"name": name[:60] if name else None, "amount": amount, "target_date": when}
+    qty = _QUANTITY.match(name) if name else None  # "10000 Bigmacs": 10'000 times the price of one
+    quantity = int(re.sub(r"[’'.,]", "", qty.group(1))) if qty else None
+    item = qty.group("item").strip() if qty else None
+    if qty:
+        name = f"{quantity:,}".replace(",", "'") + " " + item
+    return {"name": name[:60] if name else None, "amount": amount, "target_date": when, "quantity": quantity,
+            "item": item[0].upper() + item[1:] if item else None}
 
 
 async def change(text: str, facts: dict, profile: dict, account_ids: set[str]) -> dict:
@@ -99,15 +133,23 @@ async def change(text: str, facts: dict, profile: dict, account_ids: set[str]) -
                        "You can set a new one here any time, e.g. “New goal: world trip for CHF 20,000”."), room_changed=True)
 
     name = want["name"] or (old or {}).get("name")
+    if not want["name"] and not want["amount"] and not want["target_date"]:  # "Kannst du mein Ziel ändern?"
+        name = None
     if not name:
         return reply(T("Worauf möchtest du sparen?", "What would you like to save for?"),
                      T("Schreib z. B. «Neues Ziel: E-Bike für CHF 3'000».", "Write e.g. “New goal: e-bike for CHF 3,000”."))
-    amount, source, web, quotes = want["amount"], "given", None, []
+    amount, source, web, quotes, unit = want["amount"], "given", None, [], None
     if not amount and want["name"]:
-        found = await look_up(want["name"], text, facts)
+        qty, item = want.get("quantity"), want.get("item")
+        if qty and item:  # "10000 Bigmacs": the price of one, times the count
+            single = re.sub(r"(?<=[a-zäöü]{3})(?:s|e|en)$", "", item) if not item.lower().endswith("ss") else item
+            found = await look_up(single, text, facts, min_value=0.5) or await look_up(item, text, facts, min_value=0.5)
+        else:
+            found = await look_up(want["name"], text, facts)
         if found:
             anchor, query = found
-            amount, source = anchor["value"], "web"
+            unit = anchor["value"] if qty and item else None
+            amount, source = (unit * qty, "web") if unit else (anchor["value"], "web")
             web = {"query": query, "sources": [{"n": 1, "title": anchor["title"][:120] or anchor["domain"], "url": anchor["url"], "domain": anchor["domain"]}]}
             quotes = [{"id": "1.1", "n": 1, "text": anchor["text"], "domain": anchor["domain"], "title": anchor["title"], "url": anchor["url"]}]
     if not amount and old:
@@ -135,6 +177,10 @@ async def change(text: str, facts: dict, profile: dict, account_ids: set[str]) -
     P = _fmt_chf(goal["target"])
     where = {"given": T("dein Betrag", "your amount"), "web": T(f"Preis laut {web['sources'][0]['domain']} [1]" if web else "", f"price from {web['sources'][0]['domain']} [1]" if web else ""),
              "old": T("Betrag vom bisherigen Ziel, nenn mir einen neuen, um ihn zu ändern", "amount kept from your old goal; tell me a new one to change it")}[source]
+    if unit:
+        n = f"{want['quantity']:,}".replace(",", "'")
+        where = T(f"{n} × {_fmt_chf(unit)}, Preis für eines laut {web['sources'][0]['domain']} [1]",
+                  f"{n} × {_fmt_chf(unit)}, price of one from {web['sources'][0]['domain']} [1]")
     key = T(f"Erledigt: Dein Ziel ist jetzt «{goal['name']}», {P}.", f"Done: your goal is now “{goal['name']}”, {P}.")
     lines = [T(f"Betrag: {P} ({where}).", f"Amount: {P} ({where}).")]
     if old and old["name"] != goal["name"]:

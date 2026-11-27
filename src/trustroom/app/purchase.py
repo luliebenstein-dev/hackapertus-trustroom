@@ -36,9 +36,15 @@ _cache: dict[str, tuple[float, list[dict]]] = {}
 
 _THOUSANDS = r"\d{1,3}(?:[’'.,\s]\d{3})+"
 _PRICE = re.compile(
-    r"(?:CHF|SFr\.?|Fr\.)\s?(" + _THOUSANDS + r"|\d{2,7})(?:[.,]\d{2}|\.[-–]+)?"              # CHF 151'200.00
-    r"|(" + _THOUSANDS + r"|\d{2,7})(?:[.,]\d{2}|\.[-–]+)?\s?(?:CHF|Franken|SFr\.?|Fr\.)"      # 17.000 CHF
-    r"|(?<![\d'’.,])(\d{1,3}(?:[’']\d{3})+|\d{2,6})\.[-–]{1,2}(?!\d)", re.I)                    # 1'249.– (Swiss shops)
+    r"(?:CHF|SFr\.?|Fr\.)\s?(" + _THOUSANDS + r"|\d{1,7})(?:[.,](\d{2})(?!\d)|\.[-–]+)?"              # CHF 151'200.00, CHF 6.90
+    r"|(" + _THOUSANDS + r"|\d{1,7})(?:[.,](\d{2})(?!\d)|\.[-–]+)?\s?(?:CHF|Franken|SFr\.?|Fr\.)"      # 17.000 CHF
+    r"|(?<![\d'’.,])(\d{1,3}(?:[’']\d{3})+|\d{1,6})\.[-–]{1,2}(?!\d)", re.I)                            # 1'249.– (Swiss shops)
+
+
+def _price_of(m: re.Match) -> float | None:
+    whole = _value(m.group(1) or m.group(3) or m.group(5) or "")
+    cents = m.group(2) or m.group(4)
+    return None if whole is None else whole + (int(cents) / 100 if cents else 0)
 _NOT_PRICE_BEFORE = re.compile(r"(rabatt|discount|eintausch|trade.?in|gutschrift|cashback|prämie|bonus|sparen|spare|save|"
                                r"günstiger|reduziert|off|minus|abzug|erhalte|get up to|bis zu|up to|anzahlung|deposit|"
                                r"versand|shipping|lieferung)\W*(?:\w+\W+){0,3}$", re.I)
@@ -156,14 +162,16 @@ def _sentence(text: str, start: int, end: int) -> str:
     return s
 
 
-def extract(product: str, results: list[dict]) -> list[dict]:
-    """CHF prices of the product from search results, each with its sentence, source and kind (new / used / ?)."""
+def extract(product: str, results: list[dict], min_value: float = 20) -> list[dict]:
+    """CHF prices of the product from search results, each with its sentence, source and kind (new / used / ?).
+    min_value: 20 for a thing to buy; lower for the price of one when the goal is a count ("10000 Bigmacs")."""
     need = _tokens(product)
     maker_words = [w for w in need if not w.isdigit()]
     found, seen = [], set()
     for r in results:
         hay = f"{r['title']} {r['text']} {r['url']}".lower()
-        if not all(re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![0-9])", hay) for t in need):
+        flat = re.sub(r"[\s\-]", "", hay)  # "Big Mac" for "Bigmac"
+        if not all(re.search(r"(?<![a-z0-9])" + re.escape(t) + r"(?![0-9])", hay) or (not t.isdigit() and t in flat) for t in need):
             continue  # not about this product (an iPhone 16 page for an iPhone 17 question)
         domain = websearch._domain(r["url"])
         maker = any(w in domain for w in maker_words)  # porsche.com, apple.com, tesla.com: list prices
@@ -173,8 +181,8 @@ def extract(product: str, results: list[dict]) -> list[dict]:
                     continue  # a leasing or financing rate, not a price
                 if _NOT_PRICE_BEFORE.search(part[max(m.start() - 45, 0): m.start()]) or _NOT_PRICE_AFTER.match(part[m.end(): m.end() + 30]):
                     continue  # a discount, trade-in credit or saving ("bis CHF 835.– Rabatt"), not the price
-                value = _value(m.group(1) or m.group(2) or m.group(3))
-                if value is None or not 20 <= value <= 20_000_000 or (value, r["url"]) in seen:
+                value = _price_of(m)
+                if value is None or not min_value <= value <= 20_000_000 or (value, r["url"]) in seen:
                     continue
                 seen.add((value, r["url"]))
                 around = f"{r['title']} {part[max(m.start() - 80, 0): m.end() + 80]} {r['url']}"
@@ -218,15 +226,15 @@ def pick_anchor(prices: list[dict]) -> dict:
     return used[0]
 
 
-async def look_up(name: str, question: str, facts: dict) -> tuple[dict, str] | None:
+async def look_up(name: str, question: str, facts: dict, min_value: float = 20) -> tuple[dict, str] | None:
     """The price of a thing from the web: (the price with its sentence and source, the query that left the bank)."""
     if not (websearch.ENABLED and name):
         return None
     clean = websearch.sanitize(f"{name} Preis Schweiz", facts, product=True)
-    product = product_of(clean, question) if clean else None
+    product = product_of(clean, re.sub(r"[\s\-]", "", question) + " " + question) if clean else None
     if not product:
         return None
-    prices = extract(product, await _results(product))
+    prices = extract(product, await _results(product), min_value)
     return (pick_anchor(prices), clean) if prices else None
 
 
