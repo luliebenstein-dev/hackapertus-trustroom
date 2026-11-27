@@ -1,0 +1,32 @@
+# Our TrustRoom. It joins the network of the starter stack, so start that first (from starter/):
+#   TRUSTROOM_URL=http://localhost:3000 docker compose up -d --build banking-api banking-frontend mcp-server
+# then, from src/:
+#   docker compose up -d --build
+# and open http://localhost:8090 (log in, click the TrustRoom icon) or http://localhost:3000 directly.
+name: trustroom
+
+services:
+  trustroom:
+    build: ./trustroom
+    image: adaptive-trustroom
+    ports:
+      - "3000:3000"
+    environment:
+      # Seen from inside the container: the compose service name, not localhost.
+      BANKING_API_URL: "http://banking-api:8000/api"
+      DATA_DIR: /data
+    # Optional: LLM_BASE_URL, LLM_API_KEY, LLM_NAME for Apertus (see trustroom/.env.example).
+    # Without them, headlines and onboarding notes use deterministic fallbacks.
+    env_file:
+      - path: trustroom/.env
+        required: false
+    volumes:
+      - trustroom-data:/data
+
+volumes:
+  trustroom-data:
+
+networks:
+  default:
+    name: starter_default
+    external: true

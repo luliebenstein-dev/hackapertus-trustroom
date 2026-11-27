@@ -1,0 +1,29 @@
+// Calls to our own backend. The customer's banking token identifies them; the backend asks the bank
+// whose token it is, so the browser can't pick another customer's profile.
+
+let token = null;
+export const setToken = (t) => { token = t; };
+
+async function call(method, path, body, { keepalive = false } = {}) {
+  const response = await fetch(path, {
+    method, keepalive,
+    headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!response.ok) {
+    let message = `${response.status}`;
+    try { message = (await response.json()).detail || message; } catch { /* not JSON */ }
+    throw new Error(message);
+  }
+  return response.json();
+}
+
+export const api = {
+  room: (fresh = false) => call("GET", `api/room${fresh ? "?fresh=true" : ""}`),
+  onboarding: (answers) => call("POST", "api/onboarding", answers),
+  patch: (changes) => call("PATCH", "api/profile", changes),
+  events: (events, opts) => call("POST", "api/events", { events }, opts),
+  decide: (id, accept) => call("POST", `api/suggestions/${encodeURIComponent(id)}`, { accept }),
+  reset: (scope) => call("POST", "api/profile/reset", { scope }),
+  narrative: () => call("GET", "api/narrative"),
+};
