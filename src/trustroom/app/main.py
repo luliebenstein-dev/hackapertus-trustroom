@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, bank, basics_de, chat, goalchat, llm, memory, profile as profiles, purchase, spending, transfers, websearch
+from . import adapt, amounts, bank, basics_de, chat, goalchat, llm, memory, profile as profiles, purchase, spending, transfers, websearch
 from . import compose as composer
 from .insights import _fmt_chf as _chf, build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
@@ -339,6 +339,7 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
     if not body.messages:
         raise HTTPException(422, "No message")
     question = next((m.get("content") for m in reversed(body.messages) if m.get("role") == "user"), "") or ""
+    await _load_rates(token)  # "eine zwanzigtausend Euro Kreuzfahrt": converted at the bank's own rate
     # The price for a goal we asked about ("Für «X» habe ich keinen Preis gefunden. Nenn mir den Preis …"): "CHF 5'000"
     if goalchat.pending_price(str(question)[:200], profile):
         result = await goalchat.complete(str(question)[:200], facts, profile, _account_ids(facts))
@@ -391,6 +392,23 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
     if result.get("memories_used"):
         profiles.save(profile)  # how often each memory helped, shown in the Memory tab
     return result
+
+
+_rates_loaded = 0.0
+
+
+async def _load_rates(token: str) -> None:
+    """The bank's monthly FX rates (GET /fx-rates), at most once an hour; without them a fixed fallback rate is used."""
+    global _rates_loaded
+    if time.time() - _rates_loaded < 3600:
+        return
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=3) as http:
+            amounts.set_rates((await bank._get(http, "/fx-rates", token)).get("items", []))
+        _rates_loaded = time.time()
+    except Exception as error:  # noqa: BLE001 - the fallback rates still work
+        print(f"fx rates failed: {error}", flush=True)
 
 
 ANSWER_SECONDS = 8.5  # every chat answer within 10 seconds (loading the accounts takes up to a second)

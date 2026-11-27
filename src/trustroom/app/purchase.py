@@ -28,7 +28,7 @@ import time
 
 import httpx
 
-from . import llm, websearch
+from . import amounts, llm, websearch
 from .insights import _d, _fmt_chf, plan_goal
 
 CACHE_SECONDS = 24 * 3600
@@ -89,39 +89,11 @@ def _span(months: int, de: bool, after_in: bool = True) -> str:
     return f"{text} {('Jahren' if after_in else 'Jahre') if de else 'years'}"
 
 
-_MULT = {"k": 1e3, "tsd": 1e3, "tausend": 1e3, "thousand": 1e3, "mio": 1e6, "million": 1e6, "millionen": 1e6}
-_UNIT = r"(k|tsd\.?|tausend|thousand|mio\.?|millionen|million)"
-_NOT_MONEY = r"(?!\s*(?:monat\w*|jahr\w*|tag\w*|woche\w*|person\w*|leute|stück|km|%|mal|minute\w*|stunde\w*|month\w*|year\w*|day\w*|week\w*|people|times|ps|kw)\b)"
-# A bare amount the customer names: "für 150000", "um 150'000", "Preis: 20000", "150k", "1.5 Mio" (no "CHF" needed)
-_BARE = re.compile(r"\b(?:für|um|zu|zum preis von|for|at|kostet|kosten|costs?|preis|price|betrag|amount|budget|von|of)\s*[:=]?\s*"
-                   r"(?:ca\.?|circa|etwa|ungefähr|rund|about|around)?\s*(\d{1,3}(?:[’']\d{3})+|\d{2,9})(?:[.,](\d{1,2}))?\s*"
-                   + _UNIT + r"?\b" + _NOT_MONEY, re.I)
-_SHORT = re.compile(r"(?<![\w.,'’])(\d{1,4}(?:[.,]\d{1,2})?)\s*" + _UNIT + r"(?!\w)", re.I)
-
-
-def _bare_price(text: str) -> float | None:
-    m = _BARE.search(text)
-    if m:
-        value = (_value(m.group(1)) or 0) + (int(m.group(2)) / 10 ** len(m.group(2)) if m.group(2) else 0)
-        value *= _MULT.get((m.group(3) or "").lower().rstrip("."), 1)
-        return value if value >= 10 else None
-    m = _SHORT.search(text)
-    if m:
-        value = float(m.group(1).replace(",", ".")) * _MULT[m.group(2).lower().rstrip(".")]
-        return value if value >= 10 else None
-    return None
-
-
 def given_price(question: str) -> float | None:
-    """A price the customer names themselves ("Can I afford a CHF 80 dinner?", "Ziel: Porsche für 150000", "150k")."""
-    m = re.search(r"(?:CHF|SFr\.?|Fr\.)\s?(\d[\d’'.,]*\d|\d)|(\d[\d’'.,]*\d|\d)(?:\.[-–]+)?\s?(?:CHF|Franken|Fr\b)", question, re.I)
-    if not m:
-        bare = _bare_price(question)
-        return round(bare, 2) if bare else None
-    raw = (m.group(1) or m.group(2)).rstrip(".,")
-    dec = re.search(r"[.,](\d{1,2})$", raw)  # "129.90", "25000.5": cents; "1.250" or "17.000" are thousands
-    value = (_value(raw[:dec.start()]) or 0) + int(dec.group(1)) / 10 ** len(dec.group(1)) if dec else _value(raw)
-    return round(value, 2) if value and value > 0 else None
+    """A price the customer names themselves, in CHF: "Can I afford a CHF 80 dinner?", "Ziel: Porsche für 150000", "150k",
+    "zwanzigtausend Euro" (converted at the bank's rate). Counts ("zehntausend Bigmacs") and model numbers are not prices."""
+    am = amounts.parse(question)
+    return round(am.chf, 2) if am and (am.explicit or am.currency != "CHF") else None
 
 
 def wanted(question: str, facts: dict) -> bool:
@@ -130,7 +102,14 @@ def wanted(question: str, facts: dict) -> bool:
         return True  # the bank works it out from their own figures, no search needed
     if not (websearch.ENABLED and llm.ENABLED):
         return False
-    return websearch.asks_price(question, facts) or bool(AFFORD.search(question))
+    # "Ich will einen Kaffee", "I want a new bike": a wish for a thing is a price question too (live, Apertus said
+    # "Ein Kaffee kostet etwa CHF 524 pro Besuch": her monthly eating-out average)
+    return websearch.asks_price(question, facts) or bool(AFFORD.search(question)) or bool(_WISH_THING.search(question))
+
+
+_WISH = r"^\s*(?:ich\s+(?:will|möchte|moechte|hätte gerne?|haette gerne?|wünsche mir|wuensche mir|brauche)|" \
+        r"i\s+(?:want|would like|'d like|need))\s+(?:mir\s+)?(?:(?:jetzt|unbedingt|gern|gerne|endlich|so)\s+)*"
+_WISH_THING = re.compile(_WISH + r"(?:ein|eine|einen|neue[nrs]?|a|an|new)\s+[^\W\d_]", re.I)
 
 
 def product_of(query: str | None, question: str) -> str | None:
@@ -158,6 +137,8 @@ _PRODUCT_PATTERNS = [
     r"\b(?:auf|für)\s+(?:ein|eine|einen|den|die|das)\s+(?P<p>.+?)\s+(?:zu\s+)?spar\w*",
     r"\bsave (?:up )?for\s+(?:a|an|the)\s+(?P<p>.+)",
     r"\b(?:ich will|ich möchte|i want)\s+(?:mir\s+)?(?:ein|eine|einen|a|an)\s+(?P<p>.+?)\s+(?:kaufen|buy|haben)\b",
+    r"^\s*(?:ich\s+(?:will|möchte|moechte|hätte gerne?|haette gerne?|wünsche mir|wuensche mir|brauche)|i\s+(?:want|would like|'d like|need))"
+    r"\s+(?:mir\s+)?(?:(?:jetzt|unbedingt|gern|gerne|endlich|so)\s+)*(?:ein|eine|einen|a|an)\s+(?P<p>.+)",
 ]
 _PRODUCT_END = re.compile(r"\s*(?:[?!.,;]|\b(?:und|oder|ob|wenn|kostet|kosten|leisten|in der schweiz|neu|gebraucht|ungefähr|"
                           r"etwa|aktuell|heute|jetzt|cost|costs|and|or|if|in switzerland|new|used|today|now|für mich|for me|bitte|please)\b).*$", re.I)
@@ -346,10 +327,18 @@ def _kind(name: str) -> str:
                                r"panamera|macan|cayenne|911|model [3ysx]", name, re.I) else "other"
 
 
+_NOT_FOR_GOALS = re.compile(r"jugend|kind|kinder|junior|kids|youth|child", re.I)  # a child's money is never counted
+_RESERVE = re.compile(r"notgroschen|notreserve|reserve|notfall|emergency", re.I)    # the emergency fund only as a last resort
+
+
 def _goal_account(facts: dict, profile: dict) -> str | None:
-    """Where the goal would be saved: their biggest savings account, unless their current goal already uses it."""
+    """Where the goal would be saved: their biggest savings account that isn't a child's account or the emergency
+    fund (live, Daniela's goal counted her daughter's "nicht antasten" account), unless their current goal uses it.
+    None: the goal starts from zero."""
     own = (profile.get("goal") or {}).get("account_id")
-    savings = sorted([a for a in facts["accounts"] if a["type"] == "savings"], key=lambda a: -a["balance"])
+    savings = [a for a in facts["accounts"] if a["type"] == "savings" and not _NOT_FOR_GOALS.search(a["name"])
+               and not _RESERVE.search(a["name"])]
+    savings.sort(key=lambda a: -a["balance"])
     return savings[0]["account_id"] if savings and savings[0]["account_id"] != own else None
 
 

@@ -21,6 +21,29 @@ class ParseTest(unittest.TestCase):
                      "Überweise CHF 50 an Max", "Wann erreiche ich mein Ziel?", "Wie viel fehlt noch bis zum Ziel?"]:
             self.assertFalse(g.wants_change(text), text)
 
+    def test_the_amount_is_the_price_the_rest_is_the_goal(self):
+        # live: "Ich will eine zwanzigtausend Euro Kreuzfahrt" wasn't understood at all
+        cases = {
+            "Ich will eine zwanzigtausend Euro Kreuzfahrt": ("Kreuzfahrt", 20000, "EUR"),
+            "Ich möchte eine Weltreise für 15'000 Franken machen": ("Weltreise", 15000, "CHF"),
+            "Ich wünsche mir eine 5000 Franken Uhr": ("Uhr", 5000, "CHF"),
+            "Neues Ziel: ein Haus für eineinhalb Millionen": ("Haus", 1500000, "CHF"),
+            "I want a twenty thousand dollar car": ("Car", 20000, "USD"),
+            "Mein Ziel ist eine Kreuzfahrt für zwanzigtausend Euro": ("Kreuzfahrt", 20000, "EUR"),
+            "Ziel: Motorrad 12k": ("Motorrad", 12000, "CHF"),
+        }
+        for text, (name, original, currency) in cases.items():
+            self.assertTrue(g.wants_change(text), text)
+            got = g.parse(text)
+            self.assertEqual((got["name"], got["original"], got["currency"]), (name, original, currency), text)
+        self.assertTrue(g.wants_change("Ich spare auf eine Kreuzfahrt"))
+        self.assertEqual(g.parse("Ich spare auf eine Kreuzfahrt")["name"], "Kreuzfahrt")
+        for text in ["Ich will einen Kaffee", "Ich möchte CHF 50 an Max überweisen", "Ich will einen Kredit über 20'000 Franken",
+                     "Kann ich mir eine Kreuzfahrt für 20'000 Euro leisten?"]:
+            self.assertFalse(g.wants_change(text), text)
+        big = g.parse("Mein Ziel sind zehntausend Bigmacs")  # a count, not a price
+        self.assertEqual((big["name"], big["quantity"], big["amount"]), ("10'000 Bigmacs", 10000, None))
+
     def test_name_amount_date(self):
         pick = lambda d: {k: d[k] for k in ("name", "amount", "target_date")}  # noqa: E731
         self.assertEqual(pick(g.parse("Ändere mein Ziel auf einen Porsche Panamera")),

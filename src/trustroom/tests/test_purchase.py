@@ -89,6 +89,16 @@ class RecogniseTest(unittest.TestCase):
         self.assertIsNone(p.product_of(None, q))
 
 
+class GoalAccountTest(unittest.TestCase):
+    def test_never_a_childs_account_nor_the_emergency_fund(self):
+        # live: Daniela's goal counted her daughter's "nicht antasten" account
+        facts = {"accounts": [{"account_id": "ACC-KID", "name": "Jugendsparkonto Lina", "type": "savings", "balance": 3470.0},
+                              {"account_id": "ACC-SAV", "name": "Sparkonto Notgroschen", "type": "savings", "balance": 284.0}]}
+        self.assertIsNone(p._goal_account(facts, {}))
+        facts["accounts"].append({"account_id": "ACC-LT", "name": "Sparkonto Langfristig", "type": "savings", "balance": 100.0})
+        self.assertEqual(p._goal_account(facts, {}), "ACC-LT")
+
+
 class FastTest(unittest.TestCase):
     """Without Apertus: the product from the question, the amount the customer names, the name as the sources write it."""
 

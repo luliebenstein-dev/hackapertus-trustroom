@@ -17,9 +17,9 @@ import re
 import time
 from datetime import date
 
-from . import profile as profiles
+from . import amounts, profile as profiles
 from .insights import _fmt_chf, plan_goal
-from .purchase import _goal_account, _kind, _month, _span, given_price, look_up
+from .purchase import _NOT_FOR_GOALS, _goal_account, _kind, _month, _span, given_price, look_up
 
 _GOAL = r"(?:spar)?(?:ziel|goal|sparziel|savings goal)"
 _PATTERNS = [
@@ -52,6 +52,21 @@ _PATTERNS = [
     re.compile(r"\b" + _GOAL + r"\s+(?:ändern|aendern|wechseln|anpassen|tauschen|change|switch)(?P<name>)\b"
                r"|\b(?:ein|einen|a)\s+(?:neues|anderes|new|different)\s+" + _GOAL + r"(?P<name2>)\b", re.I),
 ]
+# Without the word "Ziel": "Ich spare auf eine Kreuzfahrt", "I'm saving for a cruise" …
+_SAVING = [
+    re.compile(r"\bich\s+spare\s+(?:jetzt\s+|ab jetzt\s+|gerade\s+|neu\s+|ab sofort\s+)?(?:auf|für)\s+(?P<name>.+)", re.I),
+    re.compile(r"\b(?:i'?m|i\s+am)\s+(?:now\s+)?saving\s+(?:up\s+)?for\s+(?P<name>.+)", re.I),
+]
+# … and a wish with its price: "Ich will eine zwanzigtausend Euro Kreuzfahrt", "I want a 5000 dollar watch"
+_WISH = [
+    re.compile(r"\bich\s+(?:will|möchte|moechte|wünsche mir|wuensche mir|hätte gerne?|haette gerne?|träume von|traeume von|plane|"
+               r"brauche)\s+(?:mir\s+)?(?:(?:jetzt|unbedingt|endlich|irgendwann|bald|gern|gerne)\s+)*"
+               r"(?P<name>(?:ein|eine|einen|einem|einer)\s+.+)", re.I),
+    re.compile(r"\bi\s+(?:want|would like|'d like|wish for|dream of|need|plan)\s+(?:to\s+(?:buy|get|have|go on|do|take)\s+)?"
+               r"(?P<name>(?:a|an)\s+.+)", re.I),
+]
+_NOT_A_GOAL = re.compile(r"\b(überweis\w*|ueberweis\w*|transfer\w*|zahlung\w*|bezahl\w*|schick\w*|send\w*|kredit\w*|darlehen|loan|"
+                         r"leasing|rechnung\w*|leisten|afford|kann ich|can i|could i)\b|\?\s*$", re.I)
 # "10000 Bigmacs" (a name that starts with a count): the count times the price of one
 _QUANTITY = re.compile(r"^(\d{1,3}(?:[’'.,]\d{3})+|\d{2,7})\s+(?:x\s+|mal\s+|stück\s+)?(?P<item>[^\d].*)$", re.I)
 _REMOVE = re.compile(r"\b(?:lösch\w*|loesch\w*|entfern\w*|remove|delete|clear)\b.{0,20}\b" + _GOAL + r"\b|\b"
@@ -64,8 +79,8 @@ _AMOUNT = re.compile(r"\s*(?:für|for|um|zu|at|à|mit|with|von|of)?\s*(?:CHF|SFr
                      r"|\s*(?<![\w.,'’])\d{1,4}(?:[.,]\d{1,2})?\s*(?:k|tsd\.?|tausend|thousand|mio\.?|millionen|million)(?!\w)", re.I)
 _DATE = re.compile(r"\s*\b(?:bis|by|until|till|in)\s+(?:(?P<month>[A-Za-zäÄ]+|\d{1,2})[\s./]+)?(?P<year>20\d\d)\b", re.I)
 _ARTICLE = re.compile(r"^(?:ein|eine|einen|einem|einer|a|an|the|den|die|das|der|dem|mein|meine|meinen|my|neue[nrs]?|new)\s+", re.I)
-_TAIL = re.compile(r"\s*(?:\b(?:sparen|spare|zu sparen|ändern|setzen|haben|kaufen|save|saving|bitte|please|jetzt|now|"
-                   r"ab jetzt|sein|werden)\b|[.!?,;:\"“”«»])+\s*$", re.I)
+_TAIL = re.compile(r"\s*(?:\b(?:sparen|spare|zu sparen|ändern|setzen|haben|kaufen|machen|unternehmen|buchen|leisten|save|saving|"
+                   r"buy|get|have|do|bitte|please|jetzt|now|ab jetzt|sein|werden)\b|[.!?,;:\"“”«»])+\s*$", re.I)
 MONTHS = {m: i for i, ms in enumerate([("jan", "januar", "january"), ("feb", "februar", "february"), ("mär", "märz", "mar", "march", "maerz"),
                                        ("apr", "april"), ("mai", "may"), ("jun", "juni", "june"), ("jul", "juli", "july"),
                                        ("aug", "august"), ("sep", "sept", "september"), ("okt", "oktober", "oct", "october"),
@@ -80,7 +95,14 @@ def wants_change(text: str) -> bool:
     """A wish to change (or remove) the goal, not a question about it ("Wie lange bis zu meinem Ziel?")."""
     if _ASKING.search(text) or (_QUESTION.search(text) and not re.search(r"\b(kannst du|könntest du|can you|could you)\b", text, re.I)):
         return False
-    return bool(_REMOVE.search(text) or any(p.search(text) for p in _PATTERNS))
+    if _REMOVE.search(text) or any(p.search(text) for p in _PATTERNS):
+        return True
+    if _NOT_A_GOAL.search(text):
+        return False  # a transfer, a loan or "Kann ich mir … leisten?" stays what it is
+    if any(p.search(text) for p in _SAVING):
+        return True
+    priced = amounts.parse(text)
+    return bool(priced and (priced.explicit or priced.currency != "CHF" or priced.value >= 100) and any(p.search(text) for p in _WISH))
 
 
 def _target_date(text: str) -> str | None:
@@ -96,10 +118,25 @@ def parse(text: str) -> dict:
     """{"remove": True} or {"name": "Porsche Panamera" | None, "amount": 20000.0 | None, "target_date": "2028-06" | None}."""
     if _REMOVE.search(text):
         return {"remove": True}
-    m = next((p.search(text) for p in _PATTERNS if p.search(text)), None)
+    m = next((p.search(text) for p in _PATTERNS + _SAVING + _WISH if p.search(text)), None)
     rest = next((v for v in m.groupdict().values() if v), "") if m else ""
     rest = re.sub(r"(?:,(?!\d)|[;?!]|\s[-–]\s|\b(?:geht das|ist das möglich|ist das ok|okay|danke|thanks|is that ok)\b).*$", "", rest, flags=re.I)
-    amount = given_price(rest) or given_price(text)
+    # The amount, wherever and however it is written ("eine zwanzigtausend Euro Kreuzfahrt", "für 150000", "20k"):
+    # taken out of the name. A number word without currency right before a noun is a count ("zehntausend Bigmacs").
+    am_rest, am_text = amounts.parse(rest), amounts.parse(text)
+    amount = currency = original = None
+    count_name = None
+    if am_rest:
+        pre, after = rest[:am_rest.start], rest[am_rest.end:].lstrip()
+        is_count = (not am_rest.explicit and am_rest.currency == "CHF"
+                    and not re.search(r"\b(?:ein|eine|einen|einem|einer|a|an)\s*$", pre, re.I) and re.match(r"[^\W\d_]", after))
+        if is_count:
+            count_name = (int(am_rest.value), amounts.strip(rest, am_rest))
+        else:
+            amount, currency, original = am_rest.chf, am_rest.currency, am_rest.value
+            rest = amounts.strip(rest, am_rest)
+    elif am_text and am_text.explicit:  # the amount stands outside the name ("Für 20'000 Euro: neues Ziel Kreuzfahrt")
+        amount, currency, original = am_text.chf, am_text.currency, am_text.value
     when = _target_date(rest)
     name = _DATE.sub(" ", _AMOUNT.sub(" ", rest))
     name = re.split(r"\s+\b(?:statt|anstatt|anstelle|instead of|rather than)\b|\s+\b(?:zu|als|as|to)\s+(?:meinem|mein|my)\b", name, flags=re.I)[0]
@@ -113,10 +150,19 @@ def parse(text: str) -> dict:
     qty = _QUANTITY.match(name) if name else None  # "10000 Bigmacs": 10'000 times the price of one
     quantity = int(re.sub(r"[’'.,]", "", qty.group(1))) if qty else None
     item = qty.group("item").strip() if qty else None
-    if qty:
-        name = f"{quantity:,}".replace(",", "'") + " " + item
+    if count_name and not qty:  # "zehntausend Bigmacs"
+        quantity = count_name[0]
+        item = _TAIL.sub("", _ARTICLE.sub("", _DATE.sub(" ", count_name[1]).strip())).strip() or None
+    if quantity and item:
+        name = f"{quantity:,}".replace(",", "'") + " " + item[0].upper() + item[1:]
     return {"name": name[:60] if name else None, "amount": amount, "target_date": when, "quantity": quantity,
-            "item": item[0].upper() + item[1:] if item else None}
+            "item": item[0].upper() + item[1:] if item else None, "currency": currency, "original": original}
+
+
+def _keep_account(account_id: str | None, facts: dict) -> str | None:
+    """The old goal's account, unless it is a child's account (never counted for a goal)."""
+    acc = next((a for a in facts["accounts"] if a["account_id"] == account_id), None)
+    return account_id if acc and not _NOT_FOR_GOALS.search(acc["name"]) else None
 
 
 PENDING_SECONDS = 30 * 60
@@ -148,10 +194,16 @@ def pending_price(text: str, profile: dict) -> float | None:
     if not pending or time.time() - pending.get("at", 0) > PENDING_SECONDS:
         return None
     m = _ONLY_PRICE.match(text)
-    if not m:
-        return None
-    value = given_price(text) or float(re.sub(r"[’'.,]", "", m.group(1)))
-    return value if value > 0 else None
+    if m:
+        value = given_price(text) or float(re.sub(r"[’'.,]", "", m.group(1)))
+        return value if value > 0 else None
+    am = amounts.parse(text)  # "zwanzigtausend Euro", "20k", "ungefähr 1,5 Mio"
+    if am:
+        rest = re.sub(r"\b(?:es|er|sie|das|it|that|is|it's|kostet|kosten|ist|sind|costs?|ca|circa|etwa|ungefähr|rund|so|um die|"
+                      r"liegt bei|about|around|approx|franken|chf)\b|[.!,]", " ", amounts.strip(text, am), flags=re.I)
+        if not rest.strip():
+            return am.chf
+    return None
 
 
 async def complete(text: str, facts: dict, profile: dict, account_ids: set[str]) -> dict:
@@ -216,7 +268,7 @@ async def change(text: str, facts: dict, profile: dict, account_ids: set[str]) -
     goal = profiles.clean_goal({
         "name": name, "target": amount,
         "kind": (old or {}).get("kind") or _kind(name),                       # the icon stays as it was
-        "account_id": (old or {}).get("account_id") or _goal_account(facts, profile),
+        "account_id": _keep_account((old or {}).get("account_id"), facts) or _goal_account(facts, profile),
         "target_date": want["target_date"] if want["name"] or want["target_date"] else (old or {}).get("target_date"),
     }, account_ids)
     if not goal:
@@ -232,6 +284,11 @@ async def change(text: str, facts: dict, profile: dict, account_ids: set[str]) -
     P = _fmt_chf(goal["target"])
     where = {"given": T("dein Betrag", "your amount"), "web": T(f"Preis laut {web['sources'][0]['domain']} [1]" if web else "", f"price from {web['sources'][0]['domain']} [1]" if web else ""),
              "old": T("Betrag vom bisherigen Ziel, nenn mir einen neuen, um ihn zu ändern", "amount kept from your old goal; tell me a new one to change it")}[source]
+    if source == "given" and want.get("currency") and want["currency"] != "CHF":
+        orig = f"{want['currency']} {want['original']:,.0f}".replace(",", "'")
+        r, month = amounts.rate(want["currency"]), amounts.rate_source()
+        where = T(f"dein Betrag: {orig}, umgerechnet zum Kurs der Bank, {r:.4f} CHF pro {want['currency']}" + (f" ({_month(month, True)})" if month else ""),
+                  f"your amount: {orig}, converted at the bank's rate, {r:.4f} CHF per {want['currency']}" + (f" ({_month(month, False)})" if month else ""))
     if unit:
         n = f"{want['quantity']:,}".replace(",", "'")
         where = T(f"{n} × {_fmt_chf(unit)}, Preis für eines laut {web['sources'][0]['domain']} [1]",
