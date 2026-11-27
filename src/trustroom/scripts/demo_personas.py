@@ -5,7 +5,9 @@
     Jana:    career starter, saving for a Tesla Model Y       -> balanced view around her goal
 
 Run with the stack up (starter/ and src/):  python3 src/trustroom/scripts/demo_personas.py
-It starts each profile over, so usage the TrustRoom learned from earlier clicks is gone.
+It starts each profile over, so usage the TrustRoom learned from earlier clicks is gone. The TrustRoom keeps learning
+from every visit (after a few it suggests hiding unused parts, a simpler view, …): run this before each demo.
+Login in the e-banking (http://localhost:8090) or http://localhost:3000/?demo=<name>: same profile either way.
 """
 import json, urllib.request
 API, TR = "http://localhost:8000/api", "http://localhost:3000/api"
