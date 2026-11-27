@@ -313,7 +313,11 @@ def check(body: dict, ctx: dict, history: list[dict], facts: dict, context_text:
             signals.append(_signal("ok", "You've paid them before", f"{count} payment{'s' if count != 1 else ''}"
                                    + (f", the last on {_fmt_day(last, today)}." if last else "."), "known"))
             biggest = max([abs(b["amount"]) for b in paid], default=0)
-            if biggest and amount > max(3 * biggest, biggest + 300):
+            if biggest and amount > max(10 * biggest, biggest + 1000):  # a fake invoice in a known company's name
+                signals.append(_signal("high", "Far more than you ever paid them",
+                                       f"Your largest payment to them so far was {_fmt_chf(biggest)}. Fake invoices in the name of "
+                                       "a company you know are common: check the amount on your account with them.", "unusual"))
+            elif biggest and amount > max(3 * biggest, biggest + 300):
                 signals.append(_signal("warn", "Much more than usual for this recipient",
                                        f"Your largest payment to them so far was {_fmt_chf(biggest)}.", "unusual"))
         else:
@@ -330,6 +334,9 @@ def check(body: dict, ctx: dict, history: list[dict], facts: dict, context_text:
         if not count and private and (amount >= 500 or (balance and amount >= 0.5 * balance) or iban[:2] not in ("CH", "LI")):
             signals.append(_signal("high", "A large amount to a private person you've never paid",
                                    "That's how most scams look: someone you met online, a stranger in need, a too-good offer.", "stranger"))
+        if balance and amount >= 0.9 * balance and amount >= 500:
+            signals.append(_signal("warn", "Almost everything on this account",
+                                   f"This takes {round(amount / balance * 100)}% of the money on {debit['name']}.", "everything"))
 
     levels = {s["level"] for s in signals}
     verdict = "blocked" if "block" in levels else "ask" if "high" in levels else "careful" if "warn" in levels else "ok"

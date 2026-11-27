@@ -203,6 +203,7 @@ function render() {
       nav: navigate, track: (kind, extra) => track(kind, extra),
       calm: () => calm, openMemory: () => { tab = "memory"; render(); }, onSent: afterTransfer,
       initial: params.get("ask") || null,
+      onGoal: (goal) => api.patch({ goal: { ...goal, target_date: null } }).then((r) => { room = { ...room, ...r, facts: r.facts || room.facts }; toast(`Goal saved: ${goal.name}`); }),
     });
     content = [h("div", { class: "view-chat" }, chatEl)];
   } else if (tab === "pay") {

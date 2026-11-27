@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, bank, chat, llm, memory, profile as profiles, transfers
+from . import adapt, bank, chat, llm, memory, profile as profiles, purchase, transfers
 from . import compose as composer
 from .insights import build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
@@ -339,6 +339,12 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
     question = next((m.get("content") for m in reversed(body.messages) if m.get("role") == "user"), "") or ""
     if transfers.is_request(str(question)[:600]):  # "Überweise 50 an …": a card to check and confirm, nothing is sent
         return await transfers.from_chat(str(question)[:600], facts, token)
+    # "Was kostet ein Porsche Panamera, kann ich ihn mir leisten, wie spare ich darauf?": prices, affordability and
+    # the plan are computed by the bank (app/purchase.py); if no price is found, the normal chat answers.
+    if not body.calm and profile.get("ui", {}).get("web_search", True) and purchase.wanted(str(question)[:600], facts):
+        bought = await purchase.answer(str(question)[:600], facts, profile)
+        if bought:
+            return bought
     result = await chat.answer(body.messages, facts, profile, calm=body.calm)
     if result.get("memories_used"):
         profiles.save(profile)  # how often each memory helped, shown in the Memory tab

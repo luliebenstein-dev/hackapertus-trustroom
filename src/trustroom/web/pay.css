@@ -149,3 +149,60 @@ body[data-mode="pay"] #app { max-width: 1200px; }
   .tx-done { grid-template-columns: auto minmax(0, 1fr); }
   .tx-done .tx-actions { grid-column: 1 / -1; justify-content: flex-start; }
 }
+
+/* =============================================================================================
+   Purchase card in the chat: "What does it cost, can I afford it, how do I save for it?" (js/purchase.js)
+   ============================================================================================= */
+.buy { --accent: var(--primary); margin: 12px 0 4px; padding: 16px 18px; border-radius: 16px; background: var(--surface);
+  border: 1px solid var(--border); display: grid; gap: 16px; text-align: left; animation: tx-in 0.25s ease-out; }
+.buy-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; }
+.buy-art { color: var(--accent); line-height: 0; width: 64px; }
+.buy-art svg { width: 64px; height: auto; }
+.buy-title { display: grid; gap: 3px; min-width: 0; }
+.buy-title > b { font-size: 17px; font-weight: 680; letter-spacing: -0.015em; }
+.buy-prices { font-size: 13px; color: var(--muted); }
+.buy-prices b { color: var(--text); font-weight: 650; }
+.buy-prices sup, .buy-route-name sup { font-size: 10px; color: var(--primary); margin-left: 1px; }
+.buy-pill { font-size: 12px; font-weight: 650; padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+  color: var(--good); background: color-mix(in srgb, var(--good) 11%, #fff); }
+.buy-pill.v-tight { color: #9a6400; background: color-mix(in srgb, #d08a00 13%, #fff); }
+.buy-pill.v-no { color: #8a3b32; background: color-mix(in srgb, var(--urgent) 9%, #fff); }
+
+.buy-have { display: grid; gap: 7px; padding: 12px 14px; border-radius: 12px; background: var(--surface-muted); border: 1px solid var(--border); }
+.buy-have-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13.5px; }
+.buy-have-row.small { font-size: 12.5px; }
+.buy-have-row > b { font-size: 16px; font-weight: 680; }
+.buy-bar { height: 8px; border-radius: 4px; background: #e4e8e6; overflow: hidden; }
+.buy-bar > span { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
+.buy-missing { color: #8a3b32; font-size: 12.5px; }
+.buy-missing b { font-weight: 680; }
+
+.buy-label { font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 8px; }
+.buy-routes { display: grid; }
+.buy-route { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(80px, 1.4fr) auto; gap: 14px; align-items: center;
+  padding: 8px 10px; margin: 0 -10px; border-radius: 10px; }
+.buy-route + .buy-route { margin-top: 2px; }
+.buy-route.best { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.buy-route-name { display: grid; justify-items: start; text-align: left; gap: 1px; font-size: 13.5px; font-weight: 600; min-width: 0; }
+.buy-route-name .muted { font-size: 12px; font-weight: 500; }
+.buy-track { height: 6px; border-radius: 3px; background: #edf0ee; overflow: hidden; }
+.buy-track > span { display: block; height: 100%; border-radius: 3px; background: color-mix(in srgb, var(--accent) 45%, #c9d3d0); }
+.buy-route.best .buy-track > span { background: var(--accent); }
+.buy-when { display: grid; justify-items: end; gap: 1px; font-size: 13px; white-space: nowrap; }
+.buy-when b { font-weight: 650; }
+.buy-when .muted { font-size: 11.5px; }
+
+.buy-lever-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.buy-lever { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 999px; font: inherit; font-size: 12.5px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
+.buy-lever:hover { border-color: var(--primary); }
+.buy-lever b { color: var(--good); font-weight: 650; }
+.buy-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.buy-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.buy-note { margin: -4px 0 0; font-size: 11.5px; display: flex; gap: 5px; align-items: center; }
+@media (max-width: 640px) {
+  .buy-head { grid-template-columns: minmax(0, 1fr) auto; }
+  .buy-art { display: none; }
+  .buy-route { grid-template-columns: minmax(0, 1fr) auto; }
+  .buy-track { grid-column: 1 / -1; grid-row: 2; }
+}

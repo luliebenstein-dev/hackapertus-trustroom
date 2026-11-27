@@ -343,7 +343,7 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")[:30] or "x"
 
 
-_MODEL_AFTER_NAME = re.compile(r"\b((?!CHF\b|Fr\b|SFr\b)[A-ZÄÖÜ][\w-]*)\s(\d{1,4})\b(?![\d'’.,]\d|\s*(?:CHF|Fr\b|francs|Franken|%))")
+_MODEL_AFTER_NAME = re.compile(r"\b((?!CHF\b|Fr\b|SFr\b)[\w-]*[A-ZÄÖÜ][\w-]*)\s(\d{1,4})\b(?![\d'’.,]\d|\s*(?:CHF|Fr\b|francs|Franken|%))")
 
 
 def question_figures(question: str, f: dict | None = None) -> tuple[list[str], list[str]]:

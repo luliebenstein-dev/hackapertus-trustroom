@@ -7,6 +7,7 @@
 
 import { api } from "./api.js";
 import { transferCard } from "./pay.js";
+import { purchaseCard } from "./purchase.js";
 import { fill, h, icon, iconEl, toast } from "./util.js";
 
 const history = []; // [{role, content, key?, text?, step?, links?, source?, figures?, memories_used?, remember?, ...}]
@@ -59,6 +60,7 @@ export function renderChat(opts) {
       const web = m.web?.sources?.length ? " · general facts from the web" : "";
       return (m.checked ? (m.corrected ? " Apertus · corrected, figures checked" : " Apertus · figures checked against your data") : " Apertus") + web;
     }
+    if (m.source === "purchase") return " Prices from the sources below · affordability and plan calculated from your data";
     if (m.source === "transfer") return " Prepared by the bank's rules · nothing is sent before you confirm";
     if (m.source === "facts") return m.translated ? " Calculated from your data · translated by Apertus" : " Calculated from your data";
     return "";
@@ -93,6 +95,7 @@ export function renderChat(opts) {
     : h("div", { class: `bubble bot ${m.calm ? "calm" : ""}` },
         m.key ? h("p", { class: "bubble-key" }, withFigures(m.key, m.figures)) : null,
         m.text ? h("p", { class: "bubble-body" }, withFigures(m.text, m.figures)) : null,
+        m.purchase ? purchaseCard(m.purchase, { onGoal: opts.onGoal, nav: opts.nav }) : null,
         m.transfer ? transferCard(Object.assign(m.transfer, { fromChat: true }), { nav: opts.nav, compact: true, onSent: opts.onSent }) : null,
         m.step ? h("p", { class: "bubble-step" }, iconEl("arrow", 14), h("span", {}, h("b", {}, "Next step: "), withFigures(m.step, m.figures))) : null,
         m.memories_used?.length ? h("div", { class: "bubble-memories" },
