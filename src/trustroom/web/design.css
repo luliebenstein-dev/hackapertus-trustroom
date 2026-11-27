@@ -1,30 +1,40 @@
 /* =============================================================================================
-   Visual design v5: calm, ordered, one palette. Loaded after styles.css and pieces.css; overrides them.
+   Visual design v6: a warm, quiet room that moves. Loaded after styles.css and pieces.css; overrides them.
+   Tokens here are shared by pay.css and the pieces.
 
    Principles
-   - One brand colour (the bank's teal) for action and focus. Status colours (red, amber, green) only as
-     small dots, pills and icons, never as large coloured areas.
-   - Goals use accents from the same family (steel blue, teal, sand), see THEMES in js/dream.js.
-   - Quiet surfaces: white cards on a soft neutral ground, hairline borders, almost no shadow.
-   - Type does the work: few sizes, figures in tabular numerals, weight instead of colour for emphasis.
-   - One navigation row: the room's sections on the left, the tools (Chat, Memory) on the right.
+   - Paper, ink and evergreen: a warm off-white ground, white cards, ink text, one deep green for action.
+     Ochre, slate, sage and clay only in charts and goals, never as large areas. Status colours stay small.
+   - Type does the work: the system sans for reading, a book serif for names and the few big amounts.
+   - Things move from one state to the next instead of jumping (motion.js): the tab underline glides,
+     cards that stay keep their place, the goal card on the overview grows into the goal page.
+   - Nothing decorative that carries no meaning: no gradients for their own sake, no glass, no glow.
    ============================================================================================= */
 :root {
-  --bg: #f4f5f3;
+  --bg: #f5f3ee;
   --surface: #ffffff;
-  --surface-muted: #f5f6f5;
-  --border: #e3e6e4;
-  --border-strong: #cbd1ce;
-  --text: #14232b;
-  --muted: #61707a;
-  --primary: #2e6b66;
-  --primary-hover: #245652;
-  --primary-soft: #e9f1f0;
-  --attention: #9a6400;
-  --radius: 14px;
-  --shadow: 0 1px 2px rgba(20, 35, 43, 0.04);
-  --shadow-lift: 0 8px 28px rgba(20, 35, 43, 0.07);
-  --ring: 0 0 0 3px rgba(46, 107, 102, 0.18);
+  --surface-muted: #f7f5f1;
+  --surface-sunk: #f1eee8;
+  --border: #e8e3da;
+  --border-strong: #d4cdc1;
+  --text: #17252b;
+  --ink-2: #3b4a51;
+  --muted: #6b7479;
+  --faint: #959ca0;
+  --primary: #1f5c55;
+  --primary-hover: #184a44;
+  --primary-soft: #e8f0ec;
+  --ochre: #d19a3f; --slate: #4e6a85; --sage: #8db4a5; --clay: #c0704f;
+  --good: #2c7a4f; --good-bg: #eaf4ee;
+  --urgent: #b23a2e; --urgent-bg: #fbeeec;
+  --attention: #a06700;
+  --radius: 16px;
+  --shadow: 0 1px 0 rgba(23, 37, 43, 0.03), 0 1px 3px rgba(23, 37, 43, 0.04);
+  --shadow-lift: 0 2px 4px rgba(23, 37, 43, 0.04), 0 12px 32px -8px rgba(23, 37, 43, 0.12);
+  --ring: 0 0 0 3px rgba(31, 92, 85, 0.2);
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", Inter, system-ui, sans-serif;
+  --font-display: ui-serif, "Iowan Old Style", Charter, "Sitka Text", Cambria, Georgia, serif;
+  --ease-out: cubic-bezier(0.2, 0.75, 0.15, 1);
 }
 body { font-size: 14.5px; letter-spacing: -0.003em; color: var(--text); background: var(--bg); }
 #app { max-width: 1200px; padding: 26px 32px 36px; }
@@ -154,8 +164,17 @@ th { font-weight: 550; }
 .module-dream:has(.dream.theme-car), .module-dream:has(.dream.theme-trip), .module-dream:has(.dream.theme-home), .module-dream:has(.dream.theme-other) { border-top: 1px solid var(--border); }
 .dream-kicker { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 650; }
 .dream-amount { font-weight: 650; letter-spacing: -0.025em; }
-.dream-pct { border-width: 3px; font-weight: 650; }
-.road-track { background: #33414b; }
+
+.road { height: 70px; }
+.road-track { background: var(--surface-sunk); height: 10px; bottom: 20px; border-radius: 5px; box-shadow: inset 0 0 0 1px #e6e0d5; }
+.road-track::after { height: 2px; background: repeating-linear-gradient(90deg, #d8d1c5 0 10px, transparent 10px 20px); }
+.road-done { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 60%, #fff), var(--accent)); opacity: 1; border-radius: 5px; z-index: 1; }
+.road-art { bottom: 27px; filter: drop-shadow(0 2px 2px rgba(23, 37, 43, 0.12)); }
+.road-flag { bottom: 30px; }
+.road-tick { color: var(--faint); }
+.dream-pct { --p: 0; border: 0; width: 68px; height: 68px; font-family: var(--font-display); font-weight: 500; font-size: 18px; position: relative;
+  background: radial-gradient(closest-side, var(--surface) 82%, transparent 83% 100%),
+    conic-gradient(var(--accent) calc(var(--p) * 1%), var(--surface-sunk) 0); }
 .dream-eta.main { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
 .eta-label { text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 12px; }
 .dream-eta-value { font-weight: 650; }
@@ -259,3 +278,136 @@ body.frame-panel .nav-tools .nav-tab { padding: 9px 8px 10px; }
   font-size: 13.5px; line-height: 1.5; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
 .web-quote-src { font-size: 12px; color: var(--primary); font-weight: 550; text-decoration: none; white-space: nowrap; }
 .web-quote-src:hover { text-decoration: underline; }
+
+/* =============================================================================================
+   v6 finish: type, surfaces, charts and motion
+   ============================================================================================= */
+body { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+::selection { background: color-mix(in srgb, var(--primary) 18%, transparent); }
+
+/* --- header: the room's name in the book serif --------------------------------------------------- */
+.room-header { margin-bottom: 14px; }
+.room-title { font-family: var(--font-display); font-weight: 500; font-size: 31px; letter-spacing: -0.012em; line-height: 1.15; margin-top: 6px; }
+body[data-mode="simple"] .room-title { font-size: 29px; }
+.room-id .eyebrow { font-size: 12px; color: var(--muted); }
+.util-btn { border-radius: 10px; transition: color 0.15s, border-color 0.15s, background-color 0.15s, transform 0.1s; }
+.util-btn:active, .btn:active, .nav-tab:active { transform: translateY(0.5px); }
+
+/* --- navigation: icons, and an underline that glides to the chosen tab ------------------------------ */
+.room-nav { margin-bottom: 22px; }
+.nav-tab { position: relative; border-bottom: 0; padding: 11px 12px 13px; transition: color 0.18s; }
+.nav-tab.on { border-bottom: 0; }
+.nav-tab .ic { transition: color 0.18s; }
+.nav-tab:hover .ic { color: var(--ink-2); }
+.nav-tab.on .ic, .nav-tab.on .nav-art { color: var(--primary); }
+.nav-ink { position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--primary); }
+.nav-art svg { height: 14px; }
+
+/* --- surfaces --------------------------------------------------------------------------------------- */
+.module, .status-bar, .suggestion, .sp-card, .goal-hero, .chat, .memory, .pay-card-box > .tx, .pay-panel { border-color: var(--border); box-shadow: var(--shadow); }
+.module { border-radius: var(--radius); padding: 20px 22px; transition: box-shadow 0.25s var(--ease-out), border-color 0.25s; }
+.module:hover { box-shadow: var(--shadow-lift); border-color: #e2dccf; }
+.module-head h3 { font-size: 14.5px; font-weight: 620; color: var(--text); }
+.compose-link .ic { opacity: 0; transform: translateX(-3px); transition: opacity 0.2s, transform 0.2s var(--ease-out); }
+.module:hover .compose-link .ic { opacity: 0.55; transform: none; }
+.kpi { background: var(--surface-muted); border: 1px solid #efebe4; border-radius: 12px; padding: 12px 14px; }
+.kpi-value { font-size: 20px; font-weight: 620; letter-spacing: -0.015em; }
+.kpi-label { color: var(--muted); }
+table { border-collapse: separate; border-spacing: 0; }
+th { color: var(--muted); font-size: 12px; font-weight: 550; }
+tbody tr { transition: background-color 0.15s; }
+tbody tr:hover td { background: var(--surface-muted); }
+.status-bar { padding: 15px 20px; }
+.sb-icon { width: 36px; height: 36px; }
+.sb-chip { background: var(--surface); border-color: var(--border); }
+.suggestion { border-left: 3px solid var(--primary); }
+.suggestion .eyebrow .ic, .suggestion > .ic { color: var(--primary); }
+
+/* --- buttons: one green, a quiet ghost ------------------------------------------------------------------ */
+.btn { transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s, transform 0.1s; }
+.btn-primary, .btn:not(.btn-ghost):not(.link) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 1px 2px rgba(23, 37, 43, 0.12); }
+.btn-ghost { background: var(--surface); box-shadow: 0 1px 1px rgba(23, 37, 43, 0.03); }
+.btn-ghost:hover { border-color: var(--primary); color: var(--primary); background: var(--surface); }
+.link { color: var(--primary); }
+
+/* --- the goal: the serif for its name and amount, a soft wash of its colour behind the picture ------------- */
+.goal-hero { border-radius: 20px; padding: 28px 32px;
+  background: radial-gradient(360px 200px at 58% 52%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 72%), var(--surface); }
+.gh-kicker { font-size: 12px; letter-spacing: 0.01em; }
+.gh-name { font-family: var(--font-display); font-weight: 500; font-size: 27px; letter-spacing: -0.01em; margin: 2px 0 12px; }
+.gh-amount { font-family: var(--font-display); font-weight: 500; font-size: 46px; letter-spacing: -0.02em; font-variant-numeric: lining-nums tabular-nums; }
+.gh-amount span { font-family: var(--font-sans); font-size: 15px; }
+.gh-bar { height: 8px; background: var(--surface-sunk); box-shadow: none; }
+.gh-bar > span { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent)); }
+.gh-art svg { width: 176px; }
+.gh-eta b { font-family: var(--font-display); font-weight: 500; font-size: 18px; }
+.gh-lever b { font-weight: 620; }
+.dream-amount { font-family: var(--font-display); font-weight: 500; font-variant-numeric: lining-nums tabular-nums; }
+
+/* --- simple view: big, calm, the serif for the one number that matters ------------------------------------ */
+.sp-card { border-radius: 20px; }
+.sp-title { font-family: var(--font-display); font-weight: 500; font-size: 28px; letter-spacing: -0.01em; }
+.sp-money { font-family: var(--font-display); font-weight: 500; font-size: 56px; letter-spacing: -0.02em; font-variant-numeric: lining-nums tabular-nums; }
+.sp-bar { background: var(--surface-sunk); box-shadow: none; }
+.sp-bar > span { background: linear-gradient(90deg, color-mix(in srgb, var(--primary) 65%, #fff), var(--primary)); }
+.sp-help { background: var(--primary-soft); border: 1px solid #d6e5de; }
+.chat-hello h3 { font-family: var(--font-display); font-weight: 500; font-size: 24px; letter-spacing: -0.01em; }
+.pay .pay-head h2, .view-pay .pay-head h2 { font-family: var(--font-display); font-weight: 500; font-size: 27px; letter-spacing: -0.01em; }
+
+/* --- charts: hairline grid, rounded bars, smooth areas, the rest steps back while you point at one ----------- */
+.chart .gl { stroke: #ece8e1; stroke-dasharray: 2 4; }
+.chart .gl.zero { stroke: var(--border-strong); stroke-dasharray: none; }
+.chart .tick { fill: var(--faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .bar { transition: opacity 0.2s; }
+.chart svg.bars:hover .bar { opacity: 0.45; }
+.chart svg.bars .bar:hover { opacity: 1; }
+.chart .hover-col { transition: fill 0.15s; }
+.chart .hover-col:hover { fill: rgba(23, 37, 43, 0.045); }
+.legend-inline { gap: 4px 16px; color: var(--muted); }
+.legend-inline .sw, .legend .swatch { border-radius: 3px; }
+.hbar-track { height: 8px; background: var(--surface-sunk); border-radius: 4px; }
+.hbar-fill { border-radius: 4px; }
+.module-goals .progress { height: 8px; background: var(--surface-sunk); border-radius: 4px; overflow: hidden; }
+.module-goals .progress > div { height: 100%; border-radius: 4px; background: linear-gradient(90deg, #4f8a80, var(--primary)); }
+.split-bar { border-radius: 4px; overflow: hidden; }
+.split-bills { background: #ddd6ca; }
+.hbar-marker { width: 2px; top: -3px; bottom: -3px; background: var(--text); border-radius: 1px; opacity: 0.75; }
+.hbar.clickable:hover { background: var(--surface-muted); }
+.hbar-value { font-weight: 620; }
+#tip { background: var(--text); color: #fff; border-radius: 9px; padding: 7px 10px; font-size: 12px; line-height: 1.45;
+  box-shadow: 0 8px 24px -6px rgba(23, 37, 43, 0.35); white-space: pre-line; }
+
+/* --- motion: growing in once, after a page or tab change ------------------------------------------------ */
+@keyframes tr-bar { from { transform: scaleY(0); } }
+@keyframes tr-bar-x { from { transform: scaleX(0); } }
+@keyframes tr-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes tr-pop { from { opacity: 0; transform: scale(0.4); } }
+@keyframes tr-rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes tr-fade-in { from { opacity: 0; } }
+@keyframes tr-fade-out { to { opacity: 0; } }
+@keyframes tr-drive { from { opacity: 0; transform: translateX(-28px); } }
+.chart.grow .bar { transform-box: fill-box; transform-origin: 50% 100%; animation: tr-bar 0.8s var(--ease-out) both; animation-delay: var(--d, 0ms); }
+.chart.grow .reveal { animation: tr-reveal 1.2s cubic-bezier(0.35, 0.6, 0.2, 1) both; }
+.chart.grow .end-dot { transform-box: fill-box; transform-origin: center; animation: tr-pop 0.4s var(--ease-out) 1s both; }
+.donut-svg.grow .seg { transform-box: view-box; transform-origin: center; animation: tr-pop 0.7s var(--ease-out) both; animation-delay: var(--d, 0ms); }
+body.animate-in .hbar-fill, body.animate-in .gh-bar > span, body.animate-in .sp-bar > span, body.animate-in .module-goals .progress > div,
+body.animate-in .split-bar, body.animate-in .road-done, body.animate-in .target-fill {
+  transform-origin: left center; animation: tr-bar-x 0.9s var(--ease-out) both; animation-delay: var(--d, 120ms); }
+body.animate-in .gh-art svg { animation: tr-drive 0.9s var(--ease-out) 0.15s both; }
+body.first-paint .room > :not(.grid12):not(.sp-wrap), body.first-paint .grid12 > .module {
+  animation: tr-rise 0.6s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 45ms); }
+
+/* View transitions: the page morphs (main.js names what stays: header, tabs, the underline, cards, the goal). */
+::view-transition-group(*) { animation-duration: 0.46s; animation-timing-function: var(--ease-out); }
+/* inside a morphing card the old content leaves quickly and the new one settles in, so text never doubles up */
+::view-transition-old(*) { animation: tr-fade-out 0.14s ease both; }
+::view-transition-new(*) { animation: tr-fade-in 0.3s ease 0.1s both; }
+::view-transition-old(root) { animation: tr-fade-out 0.16s ease both; }
+::view-transition-new(root) { animation: tr-fade-in 0.3s ease 0.04s both; }
+::view-transition-new(*):only-child { animation: tr-rise 0.46s var(--ease-out) 0.05s both; }
+::view-transition-old(*):only-child { animation: tr-fade-out 0.18s ease both; }
+::view-transition-group(nav-ink) { animation-duration: 0.4s; z-index: 2; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; }
+}

@@ -6,17 +6,17 @@
 import { chartBox, lineChart } from "./charts.js";
 import { chf, fill, h, iconEl, month } from "./util.js";
 
-const CAR = '<svg viewBox="0 0 120 44" width="92" height="34" aria-hidden="true"><path d="M6 33 L10 25 Q14 21 24 20 L42 19 Q53 10 67 9.5 L84 10.5 Q96 12.5 104 20 L112 22.5 Q116 24.5 116 30 L116 33 Q116 35.5 113 35.5 L7 35.5 Q4 35.5 6 33Z" fill="currentColor"/><path d="M49 19 Q57 12.5 67 12 L80 12.5 Q88 13.5 94 19Z" fill="rgba(255,255,255,.6)"/><circle cx="28" cy="35" r="7.5" fill="#15181c"/><circle cx="28" cy="35" r="3" fill="#c9cdd2"/><circle cx="94" cy="35" r="7.5" fill="#15181c"/><circle cx="94" cy="35" r="3" fill="#c9cdd2"/></svg>';
+const CAR = '<svg viewBox="0 0 160 60" width="96" height="36" aria-hidden="true"><ellipse cx="80" cy="55" rx="70" ry="3" fill="currentColor" opacity=".12"/><path d="M10 44L12 36Q14 31 22 29.5L44 25.5Q60 13.5 82 12.5L96 13Q108 14.5 120 24L140 28Q150 30.5 151 38L151 43.5Q151 46 148.5 46L131 46A13 13 0 0 0 105 46L55 46A13 13 0 0 0 29 46L12.5 46Q10 46 10 44Z" fill="currentColor"/><path d="M50 26.5Q63 16.5 82 15.8L95 16.3Q104 17.3 113.5 25.5Z" fill="#fff" opacity=".55"/><path d="M85 16L87 25.8" stroke="currentColor" stroke-width="2.4"/><path d="M140 31.5L148 33.5" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".8"/><path d="M14 34.5L19 33.6" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".45"/><circle cx="42" cy="46" r="9.5" fill="#1b2328"/><circle cx="42" cy="46" r="4.2" fill="none" stroke="#d7dadc" stroke-width="2"/><circle cx="118" cy="46" r="9.5" fill="#1b2328"/><circle cx="118" cy="46" r="4.2" fill="none" stroke="#d7dadc" stroke-width="2"/></svg>';
 const PLANE = '<svg viewBox="0 0 24 24" width="38" height="38" fill="currentColor" aria-hidden="true"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z"/></svg>';
 const HOUSE = '<svg viewBox="0 0 24 24" width="38" height="38" fill="currentColor" aria-hidden="true"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z"/></svg>';
 const STAR = '<svg viewBox="0 0 24 24" width="38" height="38" fill="currentColor" aria-hidden="true"><path d="M12 2l3 7 7 .6-5.3 4.6 1.6 7L12 17.5 5.7 21.2l1.6-7L2 9.6 9 9z"/></svg>';
 
 // Accents tuned to the bank's palette (teal, steel blue, sand), so a goal never clashes with the rest of the page.
 export const THEMES = {
-  car: { accent: "#36566F", label: "Your car", art: CAR },
-  trip: { accent: "#4A7A9C", label: "Your trip", art: PLANE },
-  home: { accent: "#2E6B66", label: "Your home", art: HOUSE },
-  other: { accent: "#A8741C", label: "Your goal", art: STAR },
+  car: { accent: "#3E5A72", label: "Your car", art: CAR },
+  trip: { accent: "#4B7590", label: "Your trip", art: PLANE },
+  home: { accent: "#1F5C55", label: "Your home", art: HOUSE },
+  other: { accent: "#A86F24", label: "Your goal", art: STAR },
 };
 
 const addMonths = (ym, n) => {
@@ -50,7 +50,7 @@ function houseVisual(d) {
     <rect x="36" y="76" width="22" height="18" rx="2" fill="#fff" opacity="0.9" stroke="var(--accent)" stroke-width="2"/>
     <rect x="102" y="76" width="22" height="18" rx="2" fill="#fff" opacity="0.9" stroke="var(--accent)" stroke-width="2"/>
     <rect x="70" y="98" width="20" height="32" rx="2" fill="#fff" opacity="0.9" stroke="var(--accent)" stroke-width="2"/>
-    <line x1="0" y1="130.5" x2="160" y2="130.5" stroke="#c2c8c8" stroke-width="2"/></svg>`;
+    <line x1="0" y1="130.5" x2="160" y2="130.5" stroke="#D8D2C7" stroke-width="2"/></svg>`;
   return h("div", { class: "house" },
     h("div", { class: "house-art", html: svg }),
     h("ol", { class: "house-stages" }, stages.map(([label, at]) =>
@@ -68,7 +68,7 @@ function flightVisual(d, theme) {
     const [qx, qy] = at(Math.min(p + 0.01, 1));
     const angle = (Math.atan2(qy - py, qx - px) * 180) / Math.PI + 90;
     return `<svg width="${W}" height="${H}">
-      <path d="M${x0},${y0} Q${cx},${cy} ${x2},${y0}" fill="none" stroke="#c2c8c8" stroke-width="2" stroke-dasharray="4 6"/>
+      <path d="M${x0},${y0} Q${cx},${cy} ${x2},${y0}" fill="none" stroke="#D8D2C7" stroke-width="2" stroke-dasharray="4 6"/>
       <path d="${done}" fill="none" stroke="${theme.accent}" stroke-width="3" stroke-linecap="round"/>
       <circle cx="${x0}" cy="${y0}" r="6" fill="${theme.accent}"/><text x="${x0}" y="${H - 2}" class="tick" text-anchor="start">Today</text>
       <circle cx="${x2}" cy="${y0}" r="7" fill="#fff" stroke="${theme.accent}" stroke-width="3"/><text x="${x2}" y="${H - 2}" class="tick" text-anchor="end">${d.name.replace(/[<>&"]/g, "")}</text>
@@ -141,8 +141,8 @@ export function dream(ctx) {
         labels, height: 170, tipFmt: (v) => chf(v, { round: true }),
         series: [
           { name: "With your plan", color: theme.accent, values: d.projection.map((_, i) => Math.min(d.saved + perMonth * i, Math.max(d.target, d.saved))), area: true },
-          { name: "At current pace", color: "#9aa5ab", dashed: true, values: d.projection.map((p) => p.current) },
-          { name: "Goal", color: "#0b1e2a", dashed: true, values: d.projection.map(() => d.target) },
+          { name: "At current pace", color: "#A6ABAE", dashed: true, values: d.projection.map((p) => p.current) },
+          { name: "Goal", color: "#17252B", dashed: true, values: d.projection.map(() => d.target) },
         ],
       }));
     }
@@ -181,7 +181,7 @@ export function dream(ctx) {
       h("div", { class: "dream-kicker" }, theme.label),
       h("div", { class: "dream-amount" }, chf(d.saved, { round: true }), h("span", {}, ` of ${chf(d.target, { round: true })}`)),
       h("div", { class: "small dream-sub" }, d.account_name ? `Saved on ${d.account_name}` : "Starting from zero")),
-    h("div", { class: "dream-pct" }, `${pctDone}%`));
+    h("div", { class: "dream-pct", style: { "--p": `${Math.min(Math.max(pctDone, 0), 100)}` } }, `${pctDone}%`));  // a ring that fills
 
   const body = compact
     ? h("div", { class: `dream compact theme-${d.kind}`, style: { "--accent": theme.accent } }, head, goalVisual(d), outcome, moreInfo)

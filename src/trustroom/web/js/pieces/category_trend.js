@@ -19,7 +19,7 @@ registerPiece("category_trend", (ctx) => {
     const change = avg ? recent / avg - 1 : 0;
     fill(box,
       h("p", { class: "pc-lead" }, `${cat}: about ${chf(avg, { round: true })} a month. The last 3 months were ${Math.abs(change) < 0.1 ? "about the same" : change > 0 ? `${Math.round(change * 100)}% higher` : `${Math.round(-change * 100)}% lower`}.`),
-      barChart({ labels: months.map((m) => month(m.month, { year: true })), series: [{ name: cat, color: "#2E6B66", values: vals }], height: 180, tipFmt: (v) => chf(v, { round: true }), highlightLast: false }),
+      barChart({ labels: months.map((m) => month(m.month, { year: true })), series: [{ name: cat, color: "#1F5C55", values: vals }], height: 180, tipFmt: (v) => chf(v, { round: true }), highlightLast: false }),
       rows12[cat] ? h("a", { class: "trace", href: "#", onclick: (e) => { e.preventDefault(); ctx.nav(rows12[cat].path); } }, `Show the ${rows12[cat].count} bookings`) : null);
   };
   const pick = h("select", { class: "pc-select", "aria-label": "Category", onchange: (e) => { ctx.track("toggle", { module: "category_trend" }); draw(e.target.value); } },
