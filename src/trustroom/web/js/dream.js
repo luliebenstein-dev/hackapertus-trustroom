@@ -11,11 +11,12 @@ const PLANE = '<svg viewBox="0 0 24 24" width="38" height="38" fill="currentColo
 const HOUSE = '<svg viewBox="0 0 24 24" width="38" height="38" fill="currentColor" aria-hidden="true"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z"/></svg>';
 const STAR = '<svg viewBox="0 0 24 24" width="38" height="38" fill="currentColor" aria-hidden="true"><path d="M12 2l3 7 7 .6-5.3 4.6 1.6 7L12 17.5 5.7 21.2l1.6-7L2 9.6 9 9z"/></svg>';
 
+// Accents tuned to the bank's palette (teal, steel blue, sand), so a goal never clashes with the rest of the page.
 export const THEMES = {
-  car: { accent: "#D7263D", label: "Your car", art: CAR },
-  trip: { accent: "#2E86DE", label: "Your trip", art: PLANE },
+  car: { accent: "#36566F", label: "Your car", art: CAR },
+  trip: { accent: "#4A7A9C", label: "Your trip", art: PLANE },
   home: { accent: "#2E6B66", label: "Your home", art: HOUSE },
-  other: { accent: "#C98A1B", label: "Your goal", art: STAR },
+  other: { accent: "#A8741C", label: "Your goal", art: STAR },
 };
 
 const addMonths = (ym, n) => {
@@ -214,4 +215,36 @@ export function dreamMini(d, onOpen) {
     h("span", { class: "dream-mini-eta" }, h("span", { class: "muted small" }, d.remaining <= 0 ? "Reached" : "With your plan"),
       h("b", {}, d.remaining <= 0 ? "Done" : d.eta_plan ? month(d.eta_plan, { long: true, year: true }) : "–")),
     h("span", { class: "dream-mini-go" }, "Open plan", iconEl("arrow", 16)));
+}
+
+
+/** The goal as the centre of the overview, for customers whose main concern it is: where they stand, when they
+ *  get there (with the plan and at today's pace) and the two biggest levers. One click opens the full plan. */
+export function dreamHero(d, onOpen) {
+  const theme = THEMES[d.kind] || THEMES.other;
+  const done = d.remaining <= 0;
+  const levers = [...(d.levers || [])].sort((a, b) => b.saving - a.saving).slice(0, 2);
+  const eta = (label, value, sub, quiet) => h("div", { class: `gh-eta ${quiet ? "gh-eta-quiet" : ""}` },
+    h("span", { class: "gh-label" }, label), h("b", {}, value), sub ? h("span", { class: "gh-sub" }, sub) : null);
+  return h("section", { class: `goal-hero theme-${d.kind}`, style: { "--accent": theme.accent }, "data-module": "dream" },
+    h("div", { class: "gh-main" },
+      h("div", { class: "gh-kicker" }, theme.label),
+      h("h2", { class: "gh-name" }, d.name),
+      h("div", { class: "gh-amount" }, chf(d.saved, { round: true }), h("span", {}, ` of ${chf(d.target, { round: true })}`)),
+      h("div", { class: "gh-bar", role: "img", "aria-label": `${Math.round(d.progress * 100)}% saved` },
+        h("span", { style: { width: `${Math.min(Math.max(d.progress * 100, 1.5), 100)}%` } })),
+      h("div", { class: "gh-meta" }, `${Math.round(d.progress * 100)}% saved`, d.account_name ? ` · on ${d.account_name}` : "",
+        done ? "" : ` · ${chf(d.remaining, { round: true })} to go`)),
+    h("div", { class: "gh-art", html: theme.art }),
+    h("div", { class: "gh-side" },
+      done ? eta("Status", "Reached", null, false) : eta("With your plan", d.eta_plan ? month(d.eta_plan, { long: true, year: true }) : "–",
+        `${chf(d.plan_capacity, { round: true })} a month`, false),
+      done ? null : eta("At today's pace", d.eta_current ? month(d.eta_current, { long: true, year: true }) : "not yet",
+        `${chf(Math.max(d.capacity, 0), { round: true })} a month`, true),
+      levers.length && !done ? h("div", { class: "gh-levers" },
+        h("span", { class: "gh-label" }, "Biggest levers"),
+        levers.map((l) => h("div", { class: "gh-lever" },
+          h("span", {}, `${Math.round(l.share * 100)}% less ${l.category.toLowerCase()}`),
+          h("b", {}, `+${chf(l.saving, { round: true })}`)))) : null,
+      h("button", { class: "btn btn-primary btn-small gh-open", type: "button", onclick: onOpen }, "Open my plan", iconEl("arrow", 15))));
 }

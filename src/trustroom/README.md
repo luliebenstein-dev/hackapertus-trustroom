@@ -165,6 +165,8 @@ Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`,
 
 ## Run
 
+- Demo profiles for Daniela, Lukas and Jana (Tesla Model Y): `python3 src/trustroom/scripts/demo_personas.py` (starts the three over).
+
 ```bash
 # 1. The starter stack, with the e-banking pointing at us (from starter/)
 TRUSTROOM_URL=http://localhost:3000 docker compose up -d --build banking-api banking-frontend mcp-server

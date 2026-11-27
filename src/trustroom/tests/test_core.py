@@ -491,6 +491,18 @@ class Memories(unittest.TestCase):
 
 
 class Sections(unittest.TestCase):
+    def test_detailed_view_opens_with_the_charts(self):
+        p = new_profile("CUST-T")
+        apply_answers(p, {"view": "deep", "focus": ["spending"], "tone": "expert"}, None)
+        layout = build_layout(p, build_facts(raw_customer(), TODAY))
+        sections = {m["id"]: m["section"] for m in layout["modules"]}
+        self.assertEqual(layout["mode"], "detailed")
+        self.assertEqual((sections.get("networth"), sections.get("cashflow")), ("overview", "overview"))
+        p = new_profile("CUST-T")
+        apply_answers(p, {"view": "overview", "focus": ["spending"], "tone": "factual"}, None)
+        sections = {m["id"]: m["section"] for m in build_layout(p, build_facts(raw_customer(), TODAY))["modules"]}
+        self.assertNotEqual(sections.get("cashflow"), "overview")
+
     def test_sections_and_sizes(self):
         f = build_facts(raw_customer(), TODAY)
         p = new_profile("CUST-T")
