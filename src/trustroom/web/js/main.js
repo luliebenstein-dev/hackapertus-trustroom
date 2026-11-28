@@ -320,9 +320,21 @@ function renderNav(layout) {
       render(); window.scrollTo(0, 0);
     }, s.icon ? iconEl(s.icon, 15) : lead(simple ? "today" : s.id)))),
     h("div", { class: "nav-group nav-tools" },
-      item("Chat", tab === "chat", () => { if (tab !== "chat") { tab = "chat"; settingsOpen = false; render(); } }, iconEl("chat", 15)),
-      item("Pay", tab === "pay", () => { if (tab !== "pay") { tab = "pay"; settingsOpen = false; render(); } }, iconEl("send", 15)),
-      item("Memory", tab === "memory", () => { if (tab !== "memory") { tab = "memory"; settingsOpen = false; render(); } }, iconEl("memory", 15))));
+      item("Chat", tab === "chat", () => openTool("chat"), iconEl("chat", 15)),
+      item("Pay", tab === "pay", () => openTool("pay"), iconEl("send", 15)),
+      item("Memory", tab === "memory", () => openTool("memory"), iconEl("memory", 15))));
+}
+
+/** Chat, Pay, Memory: open at the top, never somewhere down the page where the last tab was scrolled to. In the chat
+ *  the cursor is in the input at once (in the e-banking's frame, the input used to be below the visible area). */
+function openTool(name) {
+  if (tab !== name) {
+    tab = name;
+    settingsOpen = false;
+    render();
+  }
+  window.scrollTo(0, 0);
+  if (name === "chat") requestAnimationFrame(() => root.querySelector(".chat-input textarea")?.focus({ preventScroll: true }));
 }
 
 function sectionedRoom(layout) {

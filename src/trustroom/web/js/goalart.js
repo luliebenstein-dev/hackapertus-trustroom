@@ -77,7 +77,7 @@ const KINDS = [
   ["beach", "strand|malediven|maldives|karibik|caribbean|insel|bali|hawaii|mauritius|seychellen|beach|badeferien", TRAVEL, "Your beach", "road"],
   ["motorbike", "motorrad|motorbike|motorcycle|roller\\b|vespa|scooter|moped|harley|ducati|kawasaki|töff|toeff|mofa", VEHICLE, "Your motorbike", "road"],
   ["bike", "velo|fahrrad|e-bike|ebike|\\bbike|bicycle|rennrad|mountainbike|bmx|trottinett", VEHICLE, "Your bike", "road"],
-  ["house", "haus|häus|eigenheim|wohnung|\\bheim\\b|\\bhome\\b|house|apartment|\\bflat\\b|chalet|immobilie|eigentum|umbau|renovation|anbau|garten", HOME, "Your home", "house"],
+  ["house", "haus|häus|villa|loft|penthouse|bungalow|eigenheim|wohnung|\\bheim\\b|\\bhome\\b|house|apartment|\\bflat\\b|chalet|immobilie|eigentum|umbau|renovation|anbau|garten", HOME, "Your home", "house"],
   ["furniture", "sofa|couch|möbel|moebel|küche|kueche|kitchen|\\bbett\\b|einrichtung|furniture|matratze", HOME, "Your furniture", "road"],
   ["ring", "hochzeit|\\bring\\b|verlobung|ehering|wedding|heirat|engagement", THING, "Your wedding", "road"],
   ["education", "studium|ausbildung|weiterbildung|\\bmaster|bachelor|\\bmba\\b|kurs\\b|\\buni\\b|universität|hochschule|diplom|degree|course|studies|tuition|sprachschule|sprachaufenthalt", THING, "Your education", "road"],

@@ -224,3 +224,31 @@ body[data-mode="pay"] #app { max-width: 1200px; }
 .nav-art svg { height: 14px; width: auto; }
 .dream-mini-art svg, .buy-art svg { max-height: 44px; width: auto; }
 .buy-art:has(svg[viewBox="0 0 160 60"]) svg { width: 64px; height: auto; }
+
+/* =============================================================================================
+   In the e-banking's frame (often only ~500 px tall): the chat fills exactly the space below the header and the
+   tab row, so its input is always visible without scrolling. The tab row stays at the top on long pages.
+   ============================================================================================= */
+body[data-mode="chat"] { overflow: hidden; }
+body[data-mode="chat"] #app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; box-sizing: border-box;
+  padding-bottom: 14px; }
+body[data-mode="chat"] #app > .room { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+body[data-mode="chat"] .view-chat { flex: 1; min-height: 0; height: auto; width: 100%; }
+body[data-mode="chat"] .room-nav { margin-bottom: 12px; }
+
+.room-nav { position: sticky; top: 0; z-index: 6; background: var(--bg); }
+body.frame-panel .room-nav, body.frame-fullpage .room-nav { padding-top: 2px; }
+
+/* Small frames: a quieter header, so the content gets the room. */
+@media (max-height: 640px) {
+  #app { padding-top: 12px; }
+  .room-id .eyebrow { display: none; }
+  .room-title { font-size: 21px; margin-top: 0; }
+  .room-header { margin-bottom: 6px; }
+  .room-nav { margin-bottom: 12px; }
+  .nav-tab { padding-top: 6px; padding-bottom: 8px; }
+  .chat-hello { margin-top: 4px; padding: 4px; }
+  .chat-hello .chat-avatar.big { width: 44px; height: 44px; }
+  .chat-hello h3 { font-size: 17px; margin: 6px 0 4px; }
+  .chat-hello p { font-size: 13px; margin: 0 0 6px; }
+}
