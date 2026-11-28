@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, afford, glossary, lang, money_facts, saved, amounts, bank, basics_de, cards, chartreply, chat, documents, forecast, goalchat, llm, memory, profile as profiles, purchase, rent, spending, todo, transfers, websearch, whytight, widgets
+from . import adapt, afford, builder, glossary, lang, money_facts, saved, amounts, bank, basics_de, cards, chartreply, chat, documents, forecast, goalchat, llm, memory, profile as profiles, purchase, rent, spending, todo, transfers, websearch, whytight, widgets
 from . import compose as composer
 from .insights import _fmt_chf as _chf, build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
@@ -247,6 +247,50 @@ async def decide(suggestion_id: str, body: Decision, authorization: str | None =
 
 class Reset(BaseModel):
     scope: str = "learning"  # "learning": forget usage only; "all": start over with the questions
+
+
+# --- Apertus builds the room (the homeowner's TrustRoom, builder.py) ---------------------------------------------
+
+class BuildAnswers(BaseModel):
+    answers: dict = {}
+
+
+@app.get("/api/builder")
+async def builder_questions(authorization: str | None = Header(None)) -> dict:
+    """The survey, its suggestions taken from the customer's own situation, and their last answers (to change)."""
+    profile, facts = await _room(_token(authorization))
+    return {"questions": builder.questions(facts), "last_answers": (profile.get("built_room") or {}).get("answers"),
+            "llm": llm.ENABLED, "blocks": len(builder.available(facts))}
+
+
+@app.post("/api/builder")
+async def builder_build(body: BuildAnswers, authorization: str | None = Header(None)) -> dict:
+    profile, facts = await _room(_token(authorization))
+    answers = builder.clean_answers(body.answers, facts)
+    result = await builder.build(answers, facts)
+    profile["built_room"] = {**result, "answers": answers, "built_at": profiles.now()}
+    profiles.log(profile, "apertus" if result["source"] == "apertus" else "learned",
+                 f"Built your TrustRoom from your answers ({len(result['plan']['tabs'])} tabs).")
+    profiles.save(profile)
+    return _response(profile, _personal(facts, profile))
+
+
+@app.post("/api/builder/skip")
+async def builder_skip(authorization: str | None = Header(None)) -> dict:
+    """No survey: the ready-made desks. The survey stays one click away."""
+    profile, facts = await _room(_token(authorization))
+    profile["built_room"] = {"skipped": True, "answers": (profile.get("built_room") or {}).get("answers")}
+    profiles.save(profile)
+    return _response(profile, _personal(facts, profile))
+
+
+@app.delete("/api/builder")
+async def builder_restart(authorization: str | None = Header(None)) -> dict:
+    """Back to the survey (the last answers stay filled in)."""
+    profile, facts = await _room(_token(authorization))
+    profile["built_room"] = {"answers": (profile.get("built_room") or {}).get("answers")}
+    profiles.save(profile)
+    return _response(profile, _personal(facts, profile))
 
 
 @app.post("/api/profile/reset")
