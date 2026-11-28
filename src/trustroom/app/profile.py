@@ -346,7 +346,7 @@ def export(profile: dict) -> dict:
 def public(profile: dict) -> dict:
     """What the browser gets (everything except internal bookkeeping)."""
     keys = ("customer_id", "schema_version", "onboarded", "answers", "detail", "tone", "tone_set_by_user", "focus",
-            "hidden", "added", "goal", "log", "note", "consent", "checkin", "ui", "allocation_target")
+            "hidden", "added", "goal", "log", "note", "consent", "checkin", "ui", "allocation_target", "built_room")
     dims = {name: {k: v for k, v in s.items() if k != "evidence"} | {"label": DIMENSION_LABELS[name],
                                                                        "reasons": [e["signal"] for e in s.get("evidence", [])[-3:]]}
             for name, s in (profile.get("dimensions") or {}).items()}

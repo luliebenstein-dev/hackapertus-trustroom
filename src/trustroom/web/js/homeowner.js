@@ -385,3 +385,96 @@ export function renderHome(section, ctx) {
   }
   return [h("main", { class: "grid12 az-grid mh-grid" }, parts.filter(Boolean))];
 }
+
+// --- building blocks: the room Apertus builds from the survey (app/builder.py) ---------------------------------------
+// Each block renders from the bank's facts at the width Apertus chose; Apertus decides what is shown, never a number.
+// ctx.goBlock(id) opens the tab that holds a block (false if the room has none).
+
+const goTo = (ctx, ids, fallback) => () => { if (!ids.some((id) => ctx.goBlock?.(id))) fallback?.(); };
+
+export const BLOCKS = {
+  key_figures: (ctx) => overview(ctx)[0],
+  actions: (ctx, span) => ctx.card("actions", span),
+  decision: (ctx, span) => {
+    // compact only if its "Work it out" leads somewhere (a tab with the rate tools); otherwise the full decision, steps included
+    const tools = ["rate_calculator", "offers", "paydown"].some((id) => ctx.hasBlock?.(id));
+    const compact = span < 12 && tools;
+    const el = decisionHero(ctx.facts, { ...ctx, go: () => goTo(ctx, ["rate_calculator", "offers", "paydown"])() }, { compact });
+    el.style.gridColumn = `span ${compact ? span : 12}`;
+    return el;
+  },
+  money_left: (ctx, span) => ctx.card("money_left", span),
+  upcoming: (ctx, span) => ctx.card("upcoming", span),
+  cashflow: (ctx, span) => {
+    const cur = closed(ctx.facts).slice(-12);
+    const pick = cur.findIndex((m) => m.month === hs.month);
+    return panel("Money in and out", h("div", {},
+      flowChart({ ms: cur, selected: pick >= 0 ? pick : null, onPick: (i) => { hs.month = cur[i].month; if (!ctx.goBlock?.("month_apart")) ctx.rerender(); }, height: span >= 12 ? 250 : 220 }),
+      legend([["In", IN_OUT.in], ["Out (without transfers to your own accounts)", IN_OUT.out], ["Kept", "#17252B", "line"]])),
+    { span, module: "cashflow", sub: "The last 12 months. Click a month to take it apart." });
+  },
+  month_apart: (ctx, span) => { const p = budgetDesk(ctx)[2]; p.style.gridColumn = `span ${span}`; return p; },
+  where_it_goes: (ctx, span) => { const p = budgetDesk(ctx)[3]; p.style.gridColumn = `span ${span}`; return p; },
+  heatmap: (ctx) => budgetDesk(ctx)[4],
+  budget_figures: (ctx) => budgetDesk(ctx)[0],
+  mortgage_figures: (ctx) => {  // not via mortgageDesk(): that one resets the sliders' listeners
+    const L = ctx.facts.loans, lastYear = Number(ctx.facts.today.slice(0, 4)) - 1;
+    return stats(
+      stat({ label: "Mortgage", value: chf(L.total, { round: true }), sub: `${L.tranches.length} tranches` }),
+      stat({ label: "Interest a year", value: chf(L.annual_interest, { round: true }), sub: `${lastYear}: ${chf(L.interest_last_year, { round: true })} paid` }),
+      stat({ label: "Average rate", value: pctRate(avgRate(L)), sub: "weighted by balance" }),
+      stat({ label: "Loan-to-value", value: `${L.loan_to_value_pct}%`, sub: `${(100 - L.loan_to_value_pct).toFixed(0)}% of the house is paid for` }));
+  },
+  rate_calculator: (ctx, span) => { const t = decision(ctx.facts).t; return panel("What if the rate changes", calculator(ctx.facts), { span, module: "mortgage", sub: `${t.product}, ${chf(t.balance, { round: true })}: move the rate and see the cost` }); },
+  paydown: (ctx, span) => panel("Pay some of it down", paydown(ctx.facts), { span, module: "mortgage", sub: `From your savings into the ${decision(ctx.facts).t.product}` }),
+  offers: (ctx, span) => panel("Compare your offers", offers(ctx.facts, ctx.documents), { span, module: "mortgage", sub: "Your offers side by side, for the same amount" }),
+  stress_test: (ctx, span) => panel("Stress test", stress(ctx.facts), { span, module: "mortgage", sub: `The whole ${chf(ctx.facts.loans.total, { round: true })} at other rates` }),
+  tranches: (ctx, span) => {
+    const L = ctx.facts.loans, lastYear = Number(ctx.facts.today.slice(0, 4)) - 1;
+    return panel("Your tranches over time", h("div", {}, timeline(ctx.facts, ctx), tranchesTable(ctx.facts, ctx)), { span, module: "mortgage", sub: "Click a tranche to open it in the e-banking",
+      foot: L.interest_last_year_ids?.length ? h("button", { class: "trace", type: "button", onclick: () => ctx.nav(`/movements?ids=${L.interest_last_year_ids.join(",")}`) }, iconEl("list", 14), `${lastYear} interest payments`) : null });
+  },
+  reserve_figures: (ctx) => reservesDesk(ctx)[0],
+  savings_chart: (ctx, span) => { const p = reservesDesk(ctx)[1]; p.style.gridColumn = `span ${span}`; return p; },
+  goals: (ctx, span) => ctx.card("goals", span),
+  accounts: (ctx, span) => { const p = reservesDesk(ctx)[3]; p.style.gridColumn = `span ${span}`; return p; },
+};
+
+/** Rows of 12 without holes, in Apertus' order as far as possible: a later block that fits the gap moves up; if none
+ *  does, the last block of the row gets the rest of the width. Key-figure rows are always full width. */
+function fillRows(blocks) {
+  const rest = blocks.map((b) => ({ ...b, size: ["key_figures", "budget_figures", "mortgage_figures", "reserve_figures"].includes(b.id) ? 12 : b.size }));
+  const out = [];
+  while (rest.length) {
+    const row = [rest.shift()];
+    let used = row[0].size;
+    for (let i = 0; i < rest.length && used < 12;) {
+      if (used + rest[i].size <= 12) { used += rest[i].size; row.push(rest.splice(i, 1)[0]); } else i++;
+    }
+    if (used < 12) row[row.length - 1] = { ...row[row.length - 1], size: row[row.length - 1].size + 12 - used };
+    out.push(...row);
+  }
+  return out;
+}
+
+/** One tab of the built room: its blocks in Apertus' order and sizes, each with Apertus' reason on hover. */
+export function renderBuiltTab(tab, ctx) {
+  listeners.clear();
+  const tools = ["rate_calculator", "offers", "paydown"].some((id) => ctx.hasBlock?.(id));
+  const sized = tab.blocks.map((b) => (b.id === "decision" && !tools ? { ...b, size: 12 } : b));  // see BLOCKS.decision
+  const parts = fillRows(sized).map((b) => {
+    let el = null;
+    try {
+      el = BLOCKS[b.id]?.(ctx, b.size) || null;
+    } catch (error) {
+      console.error("block", b.id, error);
+      el = panel("This part", h("p", { class: "muted" }, "This part could not be shown."), { span: b.size });
+    }
+    if (el && b.why) {
+      el.classList.add("built-block");
+      el.appendChild(h("span", { class: "built-why", title: "Why Apertus put this here" }, iconEl("sparkle", 11), b.why));
+    }
+    return el;
+  }).filter(Boolean);
+  return [h("main", { class: "grid12 az-grid mh-grid built-grid" }, parts)];
+}

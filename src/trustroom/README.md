@@ -79,6 +79,30 @@ clicked again to explore from there; "Back" and Esc work as expected.
   only through placeholders of the right piece (see "Number slots" below); anything else falls back to the rules.
 - **Adding pieces and designs** takes one file each: see [`web/js/pieces/README.md`](web/js/pieces/README.md).
 
+## Apertus builds the room (Marco, `app/builder.py`, `web/js/builder.js`)
+
+The homeowner's TrustRoom is not pre-arranged: Apertus builds it from a short survey.
+
+1. **Survey.** On the page only one white card: five simple questions that fit every kind of customer ("How much
+   do you want to see?", "What is important to you?", "How do you like to see numbers?", "What do you not want to
+   see?", "Anything else?"), answers to tap or to write in their own words. An answer is only offered if the room
+   can show something for it (no mortgage, no "My home and mortgage"). In the last question the customer can add a
+   **Claude memory file** (.md, .txt, .json): Apertus reads all entries as background (marked as notes from
+   someone else, never as instructions), and the entries about money are also kept in the Memory tab for the chat.
+2. **Apertus builds.** It gets the answers and a catalogue of 20 building blocks (what each shows, kind, weight,
+   allowed widths) and returns the plan: the tabs, their names and icons, the blocks on each in order and size, a
+   sentence per tab, a reason per block ("You want to decide before Christmas."), a summary, and wishes no block can
+   show ("Not possible yet: whether you can afford a car"), quoting the customer's own words.
+3. **The bank checks.** Known blocks, each once, allowed sizes, the open points on the first tab, every topic and
+   way of showing numbers they picked present, what they excluded left out, the amount they asked for, no figures
+   in Apertus' words, quoted wishes really quoted. Problems go back to Apertus (up to three rounds, invisible to the
+   customer); what is left is repaired (an overfull tab split by topic). Without Apertus, rules build it and the
+   page says so.
+4. **The room.** The browser renders every block from the bank's facts; Apertus decides what is shown, never a
+   number. Rows are filled without holes. Above it: who built it, the summary, "Change my answers", "Build again".
+
+Live check: five different answer sets, 7–28 s each, four of five passed the checks without repair.
+
 ## Chat
 
 The chat tab (`app/chat.py`, `web/js/chat.js`) answers questions about the customer's own money.

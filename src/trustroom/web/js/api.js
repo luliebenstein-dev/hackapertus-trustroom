@@ -52,6 +52,13 @@ export const api = {
   exportProfile: () => call("GET", "api/profile/export"),
   deleteProfile: () => call("DELETE", "api/profile"),
   compose: (request, opts) => call("POST", "api/compose", request, opts),
+  // Apertus builds the room from a survey (app/builder.py)
+  builder: {
+    questions: () => call("GET", "api/builder"),
+    build: (answers) => call("POST", "api/builder", { answers }),
+    skip: () => call("POST", "api/builder/skip"),
+    restart: () => call("DELETE", "api/builder"),
+  },
   transfers: {
     options: () => call("GET", "api/transfers/options"),
     prepare: (fields) => call("POST", "api/transfers/prepare", fields),
