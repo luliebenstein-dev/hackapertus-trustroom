@@ -225,6 +225,7 @@ function renderNow() {
   } else if (tab === "chat") {
     chatEl ||= renderChat({
       firstName: f.customer.first_name, suggestions: room.chat_suggestions || [], llm: room.llm,
+      storeKey: `tr-chat-${f.customer.id}`,
       nav: navigate, track: (kind, extra) => track(kind, extra),
       calm: () => calm, openMemory: () => { tab = "memory"; render(); }, onSent: afterTransfer,
       initial: params.get("ask") || null,
@@ -274,8 +275,25 @@ function renderNow() {
 
   root.replaceChildren(h("div", { class: `room room-${tab}` }, header, calm && tab === "room" ? null : renderNav(layout), ...content.filter(Boolean), feedbackBar, foot),
     settingsOpen ? renderSettings() : "");
+  fitNav(root.querySelector(".room-nav"));
   if (tab === "room" && !standard) observe([...root.querySelectorAll(".room [data-module]")]);
   else observe([]);
+}
+
+/** The tab row never cuts a tab off ("Men…" for Memory): if it doesn't fit, the tools (Chat, Pay, Memory) show only
+ *  their icons (their name on hover), then everything gets tighter. Measured, so it works embedded and full screen. */
+let navObserver = null;
+function fitNav(nav) {
+  if (!nav) return;
+  const fit = () => {
+    nav.classList.remove("tight", "tighter");
+    if (nav.scrollWidth > nav.clientWidth + 1) nav.classList.add("tight");
+    if (nav.scrollWidth > nav.clientWidth + 1) nav.classList.add("tighter");
+  };
+  fit();
+  navObserver?.disconnect();
+  navObserver = new ResizeObserver(fit);
+  navObserver.observe(nav);
 }
 
 const SECTION_ICON = { overview: "home", today: "sun", spending: "receipt", wealth: "trend", month: "calendar", pension: "shield" };

@@ -19,6 +19,8 @@ let uploading = null; // the name of the file being read right now
 
 /** Forget the conversation (e.g. when another customer logs in). */
 export function resetChat() {
+  if (storeKey) sessionStorage.removeItem(storeKey);  // another customer: nothing of this conversation stays
+  storeKey = null;
   history.length = 0;
   attached.length = 0;
   busy = false;
@@ -47,7 +49,30 @@ function withFigures(text, figures) {
 
 /** opts: { firstName, suggestions, llm, nav(path), track(kind, extra), calm(): boolean, openMemory(),
  *          widgetPreview(spec) -> {title, body}, pinWidget(spec) -> Promise } */
+// The conversation survives a reload and a page change in the e-banking (which reloads the TrustRoom): kept in this
+// browser tab's sessionStorage, per customer. It stays on the device and is gone when the tab is closed.
+let storeKey = null;
+function restore(key) {
+  if (storeKey === key) return;
+  storeKey = key;
+  history.length = 0;
+  attached.length = 0;
+  try {
+    const saved = key && JSON.parse(sessionStorage.getItem(key) || "null");
+    if (saved?.history) history.push(...saved.history);
+    if (saved?.attached) attached.push(...saved.attached);
+  } catch { /* nothing saved, or not readable: start empty */ }
+}
+function save() {
+  if (!storeKey) return;
+  try {
+    const keep = history.slice(-40).map((m) => (m.widgetState === "pinning" ? { ...m, widgetState: null } : m));
+    sessionStorage.setItem(storeKey, JSON.stringify({ history: keep, attached }));
+  } catch { /* storage full or blocked: the chat still works, it just won't survive a reload */ }
+}
+
 export function renderChat(opts) {
+  restore(opts.storeKey || null);
   openPath = (path) => { opts.track?.("trace", { module: "chat" }); opts.nav(path); };
   const list = h("div", { class: "chat-list", "aria-live": "polite" });
   const input = h("textarea", { rows: 1, placeholder: "Ask about your money…", "aria-label": "Your question" });
@@ -59,11 +84,11 @@ export function renderChat(opts) {
   clip.addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", () => { if (fileInput.files?.[0]) upload(fileInput.files[0]); fileInput.value = ""; });
 
-  const paintAttached = () => fill(attachRow,
+  const paintAttached = () => (save(), fill(attachRow,
     attached.map((d) => h("span", { class: "doc-chip", title: `${d.kind_label}: ${d.name}` }, iconEl("doc", 13), h("span", { class: "doc-chip-name" }, d.name),
       h("button", { class: "doc-chip-x", type: "button", title: "Stop using this document in the chat", "aria-label": `Detach ${d.name}`,
         onclick: () => { attached.splice(attached.indexOf(d), 1); paintAttached(); } }, "×"))),
-    uploading ? h("span", { class: "doc-chip reading" }, h("span", { class: "spinner small" }), ` Reading ${uploading} inside the bank…`) : null);
+    uploading ? h("span", { class: "doc-chip reading" }, h("span", { class: "spinner small" }), ` Reading ${uploading} inside the bank…`) : null));
 
   async function upload(file) {
     if (busy || uploading) return;
@@ -103,6 +128,7 @@ export function renderChat(opts) {
         h("button", { class: "chip", onclick: () => ask(q) }, q))) : null,
     );
     list.scrollTop = list.scrollHeight;
+    if (!busy) save();
   };
 
   const sourceLine = (m) => {

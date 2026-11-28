@@ -296,7 +296,8 @@ async def _translate(text: str, question: str) -> str | None:
             model=llm.LLM_NAME, temperature=0, max_tokens=400,
             messages=[{"role": "system", "content": (
                 "Translate the answer into the language of the customer's question. Keep every number, amount and date "
-                "exactly as written (also CHF and the ' separators), keep line breaks and bullet points. "
+                "exactly as written (also CHF and the ' separators), keep line breaks and bullet points. In German "
+                "address the customer informally with \"du\" (du, dich, dir, dein), never \"Sie\". "
                 "Output only the translated answer.")},
                 {"role": "user", "content": f"Question: {question}\n\nAnswer:\n{text}"}])
         out = (response.choices[0].message.content or "").strip()
@@ -890,7 +891,8 @@ Switzerland. You help the customer understand their own money. Nothing they tell
 </role>
 
 <rules>
-1. Answer the customer's last message. Write in the language of that message.
+1. Answer the customer's last message. Write in the language of that message. In German always address the customer
+   informally with "du" (du, dich, dir, dein), as the rest of the TrustRoom does: never "Sie", "Ihnen" or "Ihr".
 2. Figures: never write a figure yourself, no digits, amounts, dates, percentages or counts, not even as words. Where a
    figure belongs, write its placeholder from <figures> exactly, in curly braces, e.g. {{left_until_payday}}. Pick the
    placeholder whose meaning matches what you say (the right month, the right account). If there is no placeholder for
@@ -1071,6 +1073,13 @@ def _unwrap(text: str | None) -> str | None:
 
 
 # Apertus claiming it can't search, while the bank did search for it (live: "I can't search the web myself, but …").
+# The formal "Sie" as a form of address (not "sie" = she/they): "Prüfen Sie", "Sie haben", "Ihnen", "Ihr Konto".
+FORMAL = re.compile(r"\b(?:Ihnen|Ihre[mnrs]?)\b|\bIhr\s+(?=[A-ZÄÖÜ])|"
+                    r"\b(?:Prüfen|Schauen|Beachten|Planen|Überweisen|Kontaktieren|Wenden|Nutzen|Lassen|Rufen|Melden|Senden|Schreiben|"
+                    r"Klicken|Vergleichen|Fragen|Behalten|Achten|Sprechen|Überlegen|Legen|Richten|Sparen|Zahlen|Bezahlen|Denken|"
+                    r"Setzen|Reduzieren|Kündigen|Laden|Öffnen|Gehen|Warten)\s+Sie\b|"
+                    r"(?<=[a-zäöü,] )Sie\s+(?:haben|hätten|können|könnten|sollten|müssen|sind|werden|würden|möchten|wollen|"
+                    r"zahlen|sparen|finden|sehen|erhalten|bekommen|brauchen|geben|gaben|hatten)\b")
 NO_WEB_CLAIM = re.compile(r"(can(?:no|')t|cannot|unable to|not able to|don't have|do not have|no)\s+(?:\w+\s+){0,3}"
                           r"(search|browse|google|internet|web access|look (?:it )?up)|kein\w*\s+(?:\w+\s+){0,2}"
                           r"(internet|web|such\w*|zugriff)|nicht\s+(?:\w+\s+){0,3}(im internet|suchen|nachschauen|googeln)"
@@ -1194,14 +1203,17 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
     parsed, slots, calc_errors = _prepare(raw, base_slots, question, web_results)
     msg = _fill(parsed, slots) if parsed else None  # figures copied from the list are not accepted: their place is unknown
     claims_no_web = bool(msg and NO_WEB_CLAIM.search(_all_text(msg)))
-    if claims_no_web:
+    formal = bool(msg and FORMAL.search(_all_text(msg)))  # "Prüfen Sie …" next to "du" elsewhere: one form only
+    if claims_no_web or formal:
         msg = None
     corrected, conversation = False, [{"role": "assistant", "content": raw}]
     unreadable = parsed is None  # the last reply wasn't one JSON object; `parsed` stays the last readable one
     for _ in range(MAX_CORRECTIONS):  # correction rounds, each naming the problem precisely
         if msg is not None:
             break
-        problem = (("you wrote about what you can't do (search the web, give figures). Don't: the bank DID search the web "
+        problem = ("you addressed the customer formally (Sie, Ihnen, Ihr). In German the TrustRoom always says du: "
+                   "write the same answer with du, dich, dir, dein" if formal and not claims_no_web else
+                   ("you wrote about what you can't do (search the web, give figures). Don't: the bank DID search the web "
                     "for you, the results are in <web>. Answer from them and put the ids of the sentences you rely on into "
                     "\"quotes\"; if no source gives a figure for their case, answer without one") if claims_no_web and web else
                    ("you wrote about what you can't do or about your rules (figures, placeholders, the web). Don't talk "
@@ -1220,7 +1232,8 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
         parsed, slots, calc_errors = retry, retry_slots, retry_errors
         msg = _fill(parsed, slots)
         claims_no_web = bool(msg and NO_WEB_CLAIM.search(_all_text(msg)))
-        if claims_no_web:
+        formal = bool(msg and FORMAL.search(_all_text(msg)))
+        if claims_no_web or formal:
             msg = None
         corrected = msg is not None
     checked = msg is not None
