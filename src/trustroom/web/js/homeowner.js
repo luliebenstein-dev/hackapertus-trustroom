@@ -121,7 +121,7 @@ const resultRow = (label, value, sub, tone) => h("div", { class: `mh-res${tone ?
 function calculator(f) {
   const L = f.loans, { t } = decision(f);
   if (hs.rate === null) hs.rate = t.rate;
-  const out = h("div", { class: "mh-results" });
+  const out = h("div", { class: "mh-results three" });
   const shown = h("output", { class: "mh-rate" }, pctRate(hs.rate));
   const slider = h("input", { type: "range", min: "0.5", max: "3", step: "0.05", value: String(hs.rate), class: "mh-slider", "aria-label": "Rate for the renewed tranche" });
   const paint = () => slider.style.setProperty("--p", `${((hs.rate - 0.5) / 2.5) * 100}%`);
@@ -133,8 +133,7 @@ function calculator(f) {
     fill(out,
       resultRow("This tranche, a month", chf(newYear / 12), hs.paydown ? `on ${chf(bal, { round: true })} after paying down · today ${chf(t.annual_interest / 12)}` : `today ${chf(t.annual_interest / 12)}`),
       resultRow("Difference a month", chf(diff, { sign: true }), Math.abs(diff) < 0.005 ? "the same as today" : diff > 0 ? "more than today" : "less than today", diff > 0.005 ? "up" : diff < -0.005 ? "down" : ""),
-      resultRow("Whole mortgage, a year", chf(total, { round: true }), `${pctTxt(total / f.kpis.income_12m, 1)} of your net income`),
-      resultRow("Over 5 years", chf(newYear * 5, { round: true }), "interest on this tranche, without paying down"));
+      resultRow("Whole mortgage, a year", chf(total, { round: true }), `${pctTxt(total / f.kpis.income_12m, 1)} of your net income`));
   };
   listeners.add(draw);
   paint(); draw();
@@ -278,17 +277,22 @@ function mortgageDesk(ctx) {
     stats(
       stat({ label: "Mortgage", value: chf(L.total, { round: true }), sub: `${L.tranches.length} tranches` }),
       stat({ label: "Interest a year", value: chf(L.annual_interest, { round: true }), sub: `${lastYear}: ${chf(L.interest_last_year, { round: true })} paid` }),
-      stat({ label: "Interest a month", value: chf(L.annual_interest / 12), sub: "at today's rates" }),
       stat({ label: "Average rate", value: pctRate(avgRate(L)), sub: "weighted by balance" }),
-      stat({ label: "Loan-to-value", value: `${L.loan_to_value_pct}%`, sub: `${(100 - L.loan_to_value_pct).toFixed(0)}% of the house is paid for` }),
-      stat({ label: "Of your net income", value: pctTxt(L.annual_interest / f.kpis.income_12m, 1), sub: "goes to mortgage interest" })),
+      stat({ label: "Loan-to-value", value: `${L.loan_to_value_pct}%`, sub: `${(100 - L.loan_to_value_pct).toFixed(0)}% of the house is paid for` })),
     panel("What if the rate changes", calculator(f), { span: 7, module: "mortgage", sub: `${t.product}, ${chf(t.balance, { round: true })}: move the rate and see the cost` }),
     panel("Pay some of it down", paydown(f), { span: 5, module: "mortgage", sub: `From your savings into the ${t.product}` }),
     panel("Compare your offers", offers(f), { span: 7, module: "mortgage", sub: "Your offers side by side, for the same amount" }),
     panel("Stress test", stress(f), { span: 5, module: "mortgage", sub: `The whole ${chf(L.total, { round: true })} at other rates` }),
-    panel("Your tranches over time", timeline(f, ctx), { module: "mortgage", sub: "Click a tranche to open it in the e-banking",
+    panel("Your tranches over time", h("div", {}, timeline(f, ctx), tranchesTable(f, ctx)), { module: "mortgage", sub: "Click a tranche to open it in the e-banking",
       foot: L.interest_last_year_ids?.length ? h("button", { class: "trace", type: "button", onclick: () => ctx.nav(`/movements?ids=${L.interest_last_year_ids.join(",")}`) }, iconEl("list", 14), `${lastYear} interest payments`) : null }),
-    panel("Tranches", sortTable("tranches", [
+  ];
+}
+
+/** The same tranches as a sortable table, folded away under the timeline (one picture first, the detail on request). */
+function tranchesTable(f, ctx) {
+  const L = f.loans;
+  const el = h("details", { class: "more-details mh-table" }, h("summary", {}, "Show as a table"),
+    sortTable("tranches", [
       { label: "Tranche", value: (x) => x.product, render: (x) => h("button", { class: "az-link", type: "button", onclick: () => ctx.nav(x.path) }, x.product) },
       { label: "Type", value: (x) => x.rate_type, render: (x) => h("span", { class: `mh-type ${x.rate_type}` }, x.rate_type === "saron" ? "SARON" : "Fixed") },
       { label: "Balance", num: true, value: (x) => x.balance, render: (x) => chf(x.balance, { round: true }) },
@@ -296,8 +300,9 @@ function mortgageDesk(ctx) {
       { label: "Interest a year", num: true, value: (x) => x.annual_interest, render: (x) => chf(x.annual_interest, { round: true }) },
       { label: "Share", num: true, value: (x) => x.balance / L.total, render: (x) => h("span", { class: "az-rate" }, meter(x.balance / L.total, x.rate_type === "saron" ? "#4E6A85" : "#1F5C55"), pctTxt(x.balance / L.total, 0)) },
       { label: "Ends", num: true, value: (x) => x.maturity_date, render: (x) => h("span", { class: x.months_to_maturity <= 6 ? "mh-soon" : "" }, `${longDay(x.maturity_date)} · ${x.months_to_maturity} mo.`) },
-    ], L.tranches), { module: "mortgage", sub: "Click a column to sort" }),
-  ];
+    ], L.tranches));
+  el.addEventListener("toggle", () => el.open && ctx.track?.("expand", { module: "mortgage" }));
+  return el;
 }
 
 function budgetDesk(ctx) {

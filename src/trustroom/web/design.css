@@ -613,6 +613,7 @@ body.frame-panel .az-grid > * { grid-column: span 12 !important; }
 .mh-res.up b { color: var(--urgent); }
 .mh-res.down b { color: var(--good); }
 .mh-offers td { padding: 6px 10px; }
+.mh-offers th { position: static; cursor: default; }
 .mh-offers tr.best td { background: var(--good-bg); }
 .mh-offers tr.best td:first-child { box-shadow: inset 3px 0 0 var(--good); }
 .mh-in { font: inherit; font-size: 13px; border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 6px 8px; color: var(--text); width: 100%; min-width: 0; }
@@ -658,6 +659,37 @@ body.animate-in .mh-tl-bar { transform-origin: left center; animation: tr-bar-x 
   .mh-tl-head, .mh-tl-row, .mh-tl-overlay { grid-template-columns: 150px minmax(0, 1fr); }
 }
 @container (max-width: 1000px) { .mh-hero:not(.compact) { grid-template-columns: minmax(0, 1fr) auto; } .mh-hero:not(.compact) .mh-adv { grid-column: 1 / -1; padding-left: 0; border-left: 0; padding-top: 16px; border-top: 1px solid var(--border); } }
-@container (max-width: 640px) { .mh-results { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 400px) { .mh-results { grid-template-columns: minmax(0, 1fr); } }
 .mh-in.rate.invalid { border-color: var(--urgent); box-shadow: 0 0 0 3px rgba(178, 58, 46, 0.15); }
 .goal-head { gap: 12px; } .goal-head > span:last-child { white-space: nowrap; }
+.mh-results.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@container (max-width: 520px) { .mh-results.three { grid-template-columns: minmax(0, 1fr); } }
+.mh-table { margin-top: 14px; }
+.mh-table summary { font-size: 13.5px; }
+.mh-table .az-table-wrap { margin-top: 8px; }
+/* Jana: "and on top" slider in the goal plan */
+.dream-topup { margin: 4px 0 14px; padding: 12px 14px 8px; border-radius: 12px; background: var(--surface-muted); border: 1px solid #efebe4; display: grid; gap: 4px; }
+.dream-topup-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.dream-topup-value { font-family: var(--font-display); font-size: 22px; font-weight: 500; color: var(--accent, var(--primary)); font-variant-numeric: lining-nums tabular-nums; }
+.dream-topup .mh-slider { background: linear-gradient(90deg, var(--accent, var(--primary)) var(--p, 0%), var(--surface-sunk) var(--p, 0%)); }
+.dream-topup .mh-slider::-webkit-slider-thumb { border-color: var(--accent, var(--primary)); }
+.dream-sooner { margin-top: 6px; font-size: 12px; font-weight: 650; color: var(--good); }
+/* Daniela: one page, so Today, Chat, Pay and Memory read as one row instead of a lone tab on the left */
+.room-nav.one-row { justify-content: flex-start; gap: 2px; }
+.room-nav.one-row .nav-tools { padding-left: 0; }
+.room-nav.one-row .nav-tools .nav-label { display: inline; }
+/* "Can I afford something?" */
+.sp-afford { margin-top: 14px; }
+.sp-afford-body { display: grid; gap: 10px; margin-top: 10px; }
+.sp-afford-field { display: inline-flex; align-items: center; gap: 8px; width: min(260px, 100%); border: 1px solid var(--border-strong); border-radius: 12px; padding: 0 14px; background: var(--surface);
+  transition: border-color 0.15s, box-shadow 0.15s; }
+.sp-afford-field:focus-within { border-color: var(--primary); box-shadow: var(--ring); }
+.sp-afford-field span { color: var(--muted); font-size: 15px; white-space: nowrap; flex: none; }
+.sp-afford-in { border: 0; outline: none; background: none; font: inherit; font-size: 20px; padding: 10px 0; width: 100%; min-width: 0; font-variant-numeric: tabular-nums; color: var(--text); }
+.sp-afford-out { margin: 0; font-size: 15px; line-height: 1.5; border-radius: 12px; }
+.sp-afford-out:empty { display: none; }
+.sp-afford-out.ok, .sp-afford-out.tight { padding: 12px 14px; }
+.sp-afford-out.ok { background: var(--good-bg); }
+.sp-afford-out.tight { background: #fbf3e6; }
+.sp-afford-out.hint { color: var(--muted); }
+.sp-afford-out b { font-weight: 620; }
