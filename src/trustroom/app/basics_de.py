@@ -32,12 +32,15 @@ INTENTS = [
                r"wie viel (?:habe|hab) ich noch|monatsende|ende des monats|nächste\w* lohn|wann kommt (?:mein |der )?lohn)\b"),
     ("bills", r"\b(fällig\w*|rechnung\w*|zahlungen|was kommt|abbuchung\w*|daueraufträge|was muss ich (?:noch )?zahlen)\b"),
     ("status", r"\b(bin ich (?:okay|ok|gut dran|im plus|auf kurs)|geht es mir (?:finanziell )?gut|alles (?:gut|ok|okay)|wie steh\w* ich|"
-               r"überblick|muss ich (?:etwas|was) tun|sorgen machen)\b"),
+               r"überblick|muss ich (?:etwas|was) tun|sorgen machen|im minus|in den roten zahlen|überzogen|pleite)\b"),
     ("dream", r"\b(mein\w* ziel|wie lange (?:noch )?bis|wann (?:erreiche|habe) ich|wie weit bin ich|wie viel fehlt)\b"),
     ("savings", r"\b(notgroschen|notreserve|sparziel\w*|reserve)\b"),
     ("portfolio", r"\b(depot|portfolio|wertschriften|aktien|anlagen|rendite|performance)\b"),
-    ("mortgage", r"\b(hypothek\w*|tranche|zinsbindung)\b"),
+    ("mortgage", r"\b(\w*hypothek\w*|tranche\w*|zinsbindung|hypothekarzins\w*)\b"),
 ]
+# "Was ist der Unterschied zwischen SARON und Festhypothek?" is a general question for Apertus, not their own figures.
+EXPLAIN = re.compile(r"\b(was ist|was sind|was bedeutet|was heisst|unterschied|erklär\w*|wie funktioniert|vor- und nachteile|"
+                     r"vorteile|nachteile|lohnt sich|soll ich|sollte ich|besser)\b", re.I)
 
 
 def _day(iso: str, today: date) -> str:
@@ -61,7 +64,7 @@ def detect(question: str, f: dict) -> str | None:
                 continue
             if intent == "portfolio" and not f.get("portfolio"):
                 continue
-            if intent == "mortgage" and not f.get("loans"):
+            if intent == "mortgage" and (not f.get("loans") or EXPLAIN.search(q)):
                 continue
             return intent
     return None
@@ -107,16 +110,32 @@ def answer(question: str, f: dict) -> dict | None:
         week = re.search(r"\b(woche|7 tage|sieben tage|bis sonntag)\b", question, re.I)
         today_only = re.search(r"\b(heute|morgen)\b", question, re.I)
         horizon = today + timedelta(days=1 if today_only else 7 if week else 30)
-        items = [u for u in f.get("upcoming_30") or [] if date.fromisoformat(u["due_date"]) <= horizon]
+        items = [u for u in f.get("upcoming_30") or [] if date.fromisoformat(u["due_date"]) <= horizon
+                 and not u.get("to_own_account")]  # a transfer to their own savings is not a bill
         span = "bis morgen" if today_only else "in den nächsten 7 Tagen" if week else "in den nächsten 30 Tagen"
         if not items:
             return msg(f"{span[0].upper() + span[1:]} ist nichts fällig.")
         total = sum(u["amount"] for u in items)
         lines = [f"• {_day(u['due_date'], today)}: {u['payee']}, {_fmt_chf(u['amount'])}" for u in items[:8]]
+        if re.search(r"\b(nächste|naechste|als nächstes)\b", question, re.I):  # "Wann ist die nächste Rechnung fällig?"
+            u = items[0]
+            return msg(f"Die nächste Rechnung: {u['payee']}, {_fmt_chf(u['amount'])}, {'fällig ' if _day(u['due_date'], today) in ('heute', 'morgen') else 'am '}{_day(u['due_date'], today)}.",
+                       [f"In den nächsten 30 Tagen sind es {len(items)} Rechnungen, zusammen {_fmt_chf(total)}." if len(items) > 1 else ""],
+                       [{"label": "Zahlungen ansehen", "path": "/payments?tab=pending"}])
         if len(items) > 8:
             lines.append(f"… und {len(items) - 8} weitere.")
         return msg(f"Fällig {span}: {len(items)} Zahlung{'en' if len(items) != 1 else ''}, zusammen {_fmt_chf(total)}.", lines,
                    [{"label": "Zahlungen ansehen", "path": "/payments?tab=pending"}])
+
+    if intent == "status" and re.search(r"\b(im minus|in den roten zahlen|überzogen|pleite)\b", question, re.I) and ml.get("account_name"):
+        # "Bin ich im Minus?": yes or no first, from the balance; then what the bills leave until payday
+        minus = ml["balance"] < 0
+        key = (f"Ja: Dein {ml['account_name']} steht bei {_fmt_chf(ml['balance'])}." if minus else
+               f"Nein, im Minus bist du nicht: Auf dem {ml['account_name']} liegen {_fmt_chf(ml['balance'])}.")
+        after = ml.get("after_bills", 0)
+        line = (f"Nach den Rechnungen bis zum Zahltag bleiben {_fmt_chf(after)}." if after >= 0 else
+                f"Nach den Rechnungen bis zum Zahltag fehlen aber {_fmt_chf(-after)}.") if f.get("payday") else ""
+        return msg(key, [line], [{"label": "Anstehende Zahlungen", "path": "/payments?tab=pending"}])
 
     if intent == "status":
         open_items = [a for a in f.get("alerts") or [] if a["severity"] in ("urgent", "attention")]
@@ -184,7 +203,29 @@ def answer(question: str, f: dict) -> dict | None:
 
     if intent == "mortgage" and f.get("loans"):
         L = f["loans"]
-        t = L["tranches"][0]
+        dated = [x for x in L["tranches"] if x.get("maturity_date")] or L["tranches"]  # a SARON tranche may run without end date
+        t = min(dated, key=lambda x: x.get("maturity_date") or "9999")  # the next one to mature
+        last_year = today.year - 1
+        # "Wie viel Hypothekarzins habe ich letztes Jahr bezahlt?": what was paid, from the interest bookings
+        if L.get("interest_last_year") is not None and re.search(
+                rf"\b(bezahlt\w*|gezahlt\w*|belastet|abgebucht|{last_year}|letztes jahr|letzten jahr|vorjahr)\b", question, re.I):
+            ids = L.get("interest_last_year_ids") or []
+            paid = f"CHF {L['interest_last_year']:,.2f}".replace(",", "'")
+            return msg(f"{last_year} hast du {paid} Hypothekarzins bezahlt.",
+                       [f"Das sind {len(ids)} Zinsbelastungen auf deine Tranchen." if ids else "",
+                        f"Zu den heutigen Sätzen sind es etwa {_fmt_chf(L['annual_interest'])} im Jahr."],
+                       ([{"label": f"Zinsbuchungen {last_year}", "path": f"/movements?ids={','.join(ids)}"}] if ids else [])
+                       + [{"label": "Hypothek öffnen", "path": t["path"]}])
+        # "Wann läuft meine Festhypothek aus?": the next maturity, the time left, and the other tranches
+        if t.get("maturity_date") and re.search(r"\b(wann|läuft|laufen|ausl\w*|abl\w*|endet|enden|fällig|verlänger\w*|erneuer\w*|restlaufzeit)\b", question, re.I):
+            d = date.fromisoformat(t["maturity_date"][:10])
+            months_left = (d.year - today.year) * 12 + d.month - today.month
+            rest = sorted((x for x in dated if x is not t and x.get("maturity_date")), key=lambda x: x["maturity_date"])
+            return msg(f"Als Nächstes läuft deine {t['product']} aus: am {_day(t['maturity_date'], today)}, in {months_left} Monat{'en' if months_left != 1 else ''}.",
+                       [f"Es geht um {_fmt_chf(t['balance'])} zu {t['rate']}%.",
+                        ("Danach: " + "; ".join(f"{x['product']} ({_fmt_chf(x['balance'])}) am {_day(x['maturity_date'], today)}" for x in rest) + ".") if rest else ""],
+                       [{"label": "Hypothek öffnen", "path": t["path"]}],
+                       step="Ein Angebot für die Verlängerung kannst du im Chat hochladen, ich vergleiche es mit deinen Tranchen." if months_left <= 12 else None)
         return msg(f"Deine Hypothek: {_fmt_chf(L['total'])} in {len(L['tranches'])} Tranche{'n' if len(L['tranches']) != 1 else ''}, "
                    f"etwa {_fmt_chf(L['annual_interest'])} Zins im Jahr.",
                    [f"Als Nächstes läuft {t['product']} aus ({_fmt_chf(t['balance'])} zu {t['rate']}%), am {_day(t['maturity_date'], today)}."],

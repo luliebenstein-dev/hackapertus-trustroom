@@ -31,7 +31,7 @@ from urllib.parse import quote
 
 import httpx
 
-from . import bank, llm
+from . import bank, lang, llm
 from .insights import _fmt_chf, _fmt_day, _norm_iban, _d
 
 DRAFT_SECONDS = 15 * 60
@@ -493,7 +493,7 @@ async def from_chat(text: str, facts: dict, token: str) -> dict:
 
     The reply carries a `transfer` card; nothing is sent until the customer clicks in it.
     """
-    de = bool(re.search(r"[äöü]|\b(überweis|schick|bitte|an|für|franken|zahl)\w*", text, re.I))
+    de = lang.german(text) or bool(re.search(r"\b(überweis|ueberweis|schick|franken)\w*", text, re.I))  # not "an…": that is also "and", "Anna"
     got = parse(text)
     if not got["name"] or not got["amount"]:
         extra = await _apertus_fields(text)

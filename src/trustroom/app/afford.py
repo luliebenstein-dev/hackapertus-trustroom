@@ -52,7 +52,8 @@ def find_goal(question: str, facts: dict) -> dict | None:
     d = facts.get("dream")
     if d and d.get("target") and _matches(d["name"], question):
         return {"name": d["name"], "target": d["target"], "saved": d["saved"], "account_name": d.get("account_name"),
-                "account_path": d.get("account_path"), "eta": d.get("eta_plan"), "monthly": d.get("capacity"), "kind": "dream"}
+                "account_path": d.get("account_path"), "eta": d.get("eta_current"), "eta_plan": d.get("eta_plan"),
+                "monthly": d.get("capacity"), "kind": "dream"}
     return None
 
 
@@ -135,6 +136,9 @@ def answer_for(goal: dict, facts: dict, de: bool, document: dict | None = None) 
         eta = _month(goal.get("eta"), de) if not document else None
         if eta:
             body += T(f" Wenn du so weiter sparst, reicht es etwa im {eta}.", f" If you keep saving like this, it will be enough around {eta}.")
+        plan = _month(goal.get("eta_plan"), de) if not document else None
+        if plan and plan != eta:  # the same months as the goal card: today's pace and the plan, never mixed up
+            body += T(f" Mit deinem Sparplan schon im {plan}.", f" With your savings plan already in {plan}.")
         if liquid >= cost:
             body += T(f" Mit allen Konten zusammen ({_fmt_chf(liquid)}, ohne Säule 3a) ginge es heute schon, dann bliebe aber weniger Reserve.",
                       f" With all your accounts together ({_fmt_chf(liquid)}, without pillar 3a) it would work today, but with less of a reserve.")
@@ -157,7 +161,10 @@ _DE_CAT = {"Eating out": "auswärts essen", "Shopping": "Shopping", "Leisure & t
 def wants_plan(question: str, facts: dict) -> bool:
     """ "Wie kann ich schneller für den Tesla sparen?": their own goal, not a product to look up."""
     goal = find_goal(question, facts)
-    return bool(goal and goal["kind"] == "dream" and SAVE_FASTER.search(question) and (facts.get("dream") or {}).get("levers"))
+    if goal and goal["kind"] != "dream":
+        return False
+    # "Wie kann ich schneller sparen?" names no goal: it means the one they save for
+    return bool(SAVE_FASTER.search(question) and (facts.get("dream") or {}).get("levers"))
 
 
 def plan_answer(question: str, facts: dict, de: bool) -> dict:
