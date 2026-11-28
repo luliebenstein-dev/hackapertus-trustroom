@@ -3,7 +3,7 @@
 Search engines may block after many queries (Google and DuckDuckGo did during testing); with a warm cache the demo
 answers from what was found before. Run shortly before the demo, with the stack up:
     python3 src/trustroom/scripts/warm_search.py
-Asking as the demo customers leaves chat memories and usage in their profiles, so at the end it sets the three
+Asking as the demo customers leaves chat memories and usage in their profiles, so at the end it sets the four
 personas up fresh again (scripts/demo_personas.py); the search cache stays.
 """
 import json

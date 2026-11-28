@@ -23,10 +23,10 @@ export function analystSections(f) {
 
 // --- data over the chosen period ------------------------------------------------------------------------------
 
-const closed = (f) => f.months.filter((m) => !m.partial);
-const sum = (a, fn = (x) => x) => a.reduce((s, x) => s + (fn(x) || 0), 0);
-const avg = (a, fn) => (a.length ? sum(a, fn) / a.length : 0);
-const rate = (ms) => sum(ms, (m) => m.net) / (sum(ms, (m) => m.income) || 1);
+export const closed = (f) => f.months.filter((m) => !m.partial);
+export const sum = (a, fn = (x) => x) => a.reduce((s, x) => s + (fn(x) || 0), 0);
+export const avg = (a, fn) => (a.length ? sum(a, fn) / a.length : 0);
+export const rate = (ms) => sum(ms, (m) => m.net) / (sum(ms, (m) => m.income) || 1);
 
 function periods(f) {
   const all = closed(f), n = Math.min(state.range, all.length);
@@ -45,13 +45,13 @@ const EN = { Aktien: "Equities", Obligationen: "Bonds", Welt: "World", Schweiz: 
   Immobilien: "Real estate", Rohstoffe: "Commodities", Geldmarkt: "Money market", Gold: "Gold", Nordamerika: "North America" };
 const en = (s) => EN[s] || s;
 const ACCOUNT_TYPE = { current: "Current account", savings: "Savings", pillar3a: "Pillar 3a", depot: "Securities" };
-const pctTxt = (x, d = 1) => (x === null || x === undefined ? "–" : `${(x * 100).toFixed(d)}%`);
-const monthLong = (ym) => month(ym, { long: true, year: true });
+export const pctTxt = (x, d = 1) => (x === null || x === undefined ? "–" : `${(x * 100).toFixed(d)}%`);
+export const monthLong = (ym) => month(ym, { long: true, year: true });
 
 // --- small parts ------------------------------------------------------------------------------------------------
 
 /** ▲ 4.2% (relative change) or ▲ 1.3 pp (for rates); green when the change is good for the customer. */
-function delta(cur, prev, { goodUp = true, points = false, title = "vs. the previous period" } = {}) {
+export function delta(cur, prev, { goodUp = true, points = false, title = "vs. the previous period" } = {}) {
   if (prev === null || prev === undefined || cur === null || cur === undefined) return null;
   const c = points ? (cur - prev) * 100 : prev ? (cur - prev) / Math.abs(prev) * 100 : null;
   if (c === null || !Number.isFinite(c)) return null;
@@ -60,7 +60,7 @@ function delta(cur, prev, { goodUp = true, points = false, title = "vs. the prev
   return h("span", { class: `az-delta ${tone}`, title }, `${dir > 0 ? "▲" : dir < 0 ? "▼" : "■"} ${Math.abs(c).toFixed(1)}${points ? " pp" : "%"}`);
 }
 
-function panel(title, body, { sub, tools, span = 12, module, foot } = {}) {
+export function panel(title, body, { sub, tools, span = 12, module, foot } = {}) {
   return h("section", { class: "module az-panel", style: { gridColumn: `span ${span}` }, "data-module": module || null,
     "data-vt": `az-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` },
     h("div", { class: "az-head" },
@@ -70,7 +70,7 @@ function panel(title, body, { sub, tools, span = 12, module, foot } = {}) {
     foot ? h("div", { class: "az-foot" }, foot) : null);
 }
 
-function stat({ label, value, sub, spark, color, change, tone }) {
+export function stat({ label, value, sub, spark, color, change, tone }) {
   return h("div", { class: `az-stat${tone ? ` tone-${tone}` : ""}` },
     h("div", { class: "az-stat-top" }, h("span", { class: "az-stat-label" }, label), change),
     h("div", { class: "az-stat-value" }, value),
@@ -78,7 +78,7 @@ function stat({ label, value, sub, spark, color, change, tone }) {
     spark && spark.length > 1 ? h("div", { class: "az-spark" }, sparkline(spark, { color: color || PALETTE[0], height: 30 })) : null);
 }
 
-const stats = (...items) => {
+export const stats = (...items) => {
   const tiles = items.filter(Boolean);
   return h("div", { class: "az-stats", style: { gridColumn: "span 12", "--n": String(tiles.length) }, "data-module": "kpis", "data-vt": "az-stats" }, tiles);
 };
@@ -88,13 +88,13 @@ function seg(options, value, onChange) {
     h("button", { type: "button", class: v === value ? "on" : "", "aria-pressed": v === value ? "true" : "false", onclick: () => onChange(v) }, label)));
 }
 
-function legend(items) {
+export function legend(items) {
   return h("div", { class: "legend-inline az-legend" }, items.map(([label, color, kind]) =>
     h("span", {}, h("i", { class: `sw${kind === "line" ? " sw-line" : kind === "dash" ? " sw-dash" : ""}`, style: { background: kind === "dash" ? "none" : color, borderColor: color } }), label)));
 }
 
 /** A table whose columns sort on click (numbers high to low first). */
-function sortTable(key, columns, rows, { height } = {}) {
+export function sortTable(key, columns, rows, { height } = {}) {
   const wrap = h("div", { class: "az-table-wrap", style: height ? { maxHeight: `${height}px` } : null });
   const draw = () => {
     const st = state.sort[key];
@@ -113,12 +113,12 @@ function sortTable(key, columns, rows, { height } = {}) {
   return wrap;
 }
 
-const meter = (share, color = "var(--primary)") => h("span", { class: "az-meter" }, h("span", { style: { width: `${Math.max(Math.min(share, 1), 0) * 100}%`, background: color } }));
+export const meter = (share, color = "var(--primary)") => h("span", { class: "az-meter" }, h("span", { style: { width: `${Math.max(Math.min(share, 1), 0) * 100}%`, background: color } }));
 
 // --- charts made for the desks ------------------------------------------------------------------------------------
 
 /** Money in and out as paired bars, what was kept as a line; a click picks the month. */
-function flowChart({ ms, selected, onPick, height = 250 }) {
+export function flowChart({ ms, selected, onPick, height = 250 }) {
   const labels = ms.map((m) => month(m.month, { year: ms.length > 12 || m.month.endsWith("-01") }));
   return chartBox((W, H) => {
     const left = 50, right = W - 10, top = 12, bottom = H - 26;
@@ -170,7 +170,7 @@ function signedBars({ labels, series, height = 220, fmt }) {
 }
 
 /** One month as a waterfall: income, each category taking its share, what was kept. Adds up to the franc. */
-function waterfall(m) {
+export function waterfall(m) {
   const cats = Object.entries(m.by_cat || {}).sort((a, b) => b[1] - a[1]);
   const shown = cats.slice(0, 8), rest = sum(cats.slice(8), (c) => c[1]);
   if (rest > 0) shown.push([`${cats.length - 8} more categories`, rest]);
@@ -190,7 +190,7 @@ function waterfall(m) {
 }
 
 /** Categories × months: how dark a cell is shows the month against that category's own highest month. */
-function heatmap(ms, cats, onPick) {
+export function heatmap(ms, cats, onPick) {
   const grid = h("div", { class: "az-heat", style: { gridTemplateColumns: `minmax(130px, 200px) repeat(${ms.length}, minmax(0, 1fr)) 92px` } });
   grid.append(h("div", { class: "az-heat-corner" }, "per month"),
     ...ms.map((m, i) => h("div", { class: "az-heat-m" }, ms.length <= 12 || i % 3 === 0 ? month(m.month, { year: m.month.endsWith("-01") || i === 0 }) : "")),
