@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
+from . import lang
 from .insights import GOAL_LEVERS, _fmt_chf
 
 SPEND = re.compile(
@@ -118,7 +119,7 @@ def period(q: str, months: list[dict], today: date) -> dict:
             pick = cands[-1]
             return {"months": [pick], "kind": "mtd" if pick["partial"] else "month", "explicit": True}
     # last N months
-    m = re.search(r"\b(?:letzten|vergangenen|last|past)\s+(\d{1,2}|" + "|".join(_NUM_WORDS) + r")\s+(?:monat\w*|months?)\b", ql)
+    m = re.search(r"\b(?:letzten|vergangenen|last|past)\s+(\d{1,2}|" + "|".join(_NUM_WORDS) + r")\s+(?:(?:full|complete|ganzen|vollen|abgeschlossenen)\s+)?(?:monat\w*|months?)\b", ql)
     if m:
         n = int(m.group(1)) if m.group(1).isdigit() else _NUM_WORDS[m.group(1)]
         sel = full[-max(1, min(n, len(full))):]
@@ -172,7 +173,7 @@ def answer(question: str, f: dict) -> dict | None:
     """The exact answer, or None if the question is not one this module knows how to answer."""
     q = question.strip()
     ql = q.lower()
-    de = bool(re.search(r"[äöü]|\b(ich|mich|mir|wie|was|viel|habe|gebe|im|für|wofür|wohin|monat|ausgaben|letzten|diesen)\b", ql))
+    de = lang.german(ql)
     T = (lambda d, e: d) if de else (lambda d, e: e)
     months = f.get("months") or []
     if not months:
