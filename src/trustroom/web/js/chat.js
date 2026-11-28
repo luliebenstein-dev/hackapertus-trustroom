@@ -114,11 +114,11 @@ export function renderChat(opts) {
 
   const paint = () => {
     const calm = opts.calm?.();
-    input.placeholder = calm ? "Tell me what's on your mind…" : "Ask about your money…";
+    input.placeholder = "Ask about your money…";
     fill(list,
       history.length ? null : h("div", { class: "chat-hello" },
         h("div", { class: `chat-avatar big ${calm ? "calm" : ""}`, html: icon(calm ? "heart" : "shield", 26) }),
-        h("h3", {}, calm ? `I'm here, ${opts.firstName}. One thing at a time.` : `Hi ${opts.firstName}, what would you like to know?`),
+        h("h3", {}, calm ? `Ask me anything about your money, ${opts.firstName}. I'll keep it short.` : `Hi ${opts.firstName}, what would you like to know?`),
         h("p", { class: "muted" }, opts.llm
           ? "I answer from your own accounts, your documents and what you've told me, with Apertus, the bank's AI. Nothing leaves the bank without your yes."
           : "I answer from your own accounts. Nothing leaves the bank.")),
