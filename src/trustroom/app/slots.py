@@ -31,6 +31,7 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
 class Slot:
     value: str  # what is shown, already formatted
     means: str  # what it is, for the model
+    path: str | None = None  # the bookings or the page behind it: a click on the figure in the chat opens it
 
 
 Slots = dict[str, Slot]

@@ -146,7 +146,7 @@ export function flowChart({ ms, selected, onPick, height = 250 }) {
 const short2 = (v) => { const a = Math.abs(v); const s = a >= 1000 ? `${(a / 1000).toFixed(a >= 10000 || a % 1000 === 0 ? 0 : 1)}k` : `${Math.round(a)}`; return (v < 0 ? "−" : "") + s; };
 
 /** Grouped bars that may go below zero (returns). */
-function signedBars({ labels, series, height = 220, fmt }) {
+export function signedBars({ labels, series, height = 220, fmt, tipFmt }) {
   return chartBox((W, H) => {
     const left = 48, right = W - 8, top = 12, bottom = H - 26;
     const vals = series.flatMap((s) => s.values.filter((v) => v !== null && v !== undefined));
@@ -162,7 +162,7 @@ function signedBars({ labels, series, height = 220, fmt }) {
       }
       const top0 = Math.min(y(v), y(0)), hh = Math.max(Math.abs(y(v) - y(0)), 1);
       const d = v >= 0 ? barPath(x, top0, bw, hh, Math.min(3, bw / 2)) : `M${x.toFixed(1)},${top0.toFixed(1)}h${bw.toFixed(1)}v${hh.toFixed(1)}h${(-bw).toFixed(1)}Z`;
-      bars += `<path d="${d}" fill="${s.color}" class="bar${v < 0 ? " neg" : ""}" style="--d:${i * 70 + si * 35}ms" data-tip="${esc(`${l} · ${s.name}: ${fmt(v)}`)}"/>`;
+      bars += `<path d="${d}" fill="${s.color}" class="bar${v < 0 ? " neg" : ""}" style="--d:${i * 70 + si * 35}ms" data-tip="${esc(`${l} · ${s.name}: ${(tipFmt || fmt)(v)}`)}"/>`;
     }));
     const zero = `<line x1="${left}" x2="${right}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" class="gl zero"/>`;
     return `<svg width="${W}" height="${H}" class="bars">${axis(lo, hi, top, bottom, left, right, fmt, step)}${zero}<g>${bars}</g>${xLabels(labels, (i) => left + band * i + band / 2, bottom, W, 1)}</svg>`;

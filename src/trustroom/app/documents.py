@@ -341,8 +341,10 @@ def payslip_check(doc: dict, facts: dict, de: bool) -> dict | None:
                  + ("mehr als abgerechnet." if more else "weniger als abgerechnet.") + " Frag am besten bei deinem Arbeitgeber nach.",
                  f"The payslip{month_txt} shows {_exact(net['value'])} net; {_exact(booked)} arrived in your account on {_day(when, de)}, "
                  + ("more than on the payslip." if more else "less than on the payslip.") + " Best ask your employer.")
+    figures = [{"value": _exact(booked), "means": T(f"Lohnzahlung vom {_day(when, de)} auf deinem Konto", f"Salary payment of {_day(when, de)} on your account"),
+                "path": link[0]["path"]}] if link else []
     return {"key": key, "text": body, "step": None, "links": link, "source": "document", "intent": "payslip", "checked": True,
-            "quotes": [_quote(doc, net["quote"], de)], "document": public(doc, de)}
+            "quotes": [_quote(doc, net["quote"], de)], "document": public(doc, de), "figures": figures}
 
 
 OFFER_Q = re.compile(r"zins\w*|rate|angebot\w*|offer\w*|variante\w*|option\w*|konditionen|vergleich\w*|compare|"

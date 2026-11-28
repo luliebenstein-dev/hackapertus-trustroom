@@ -4,7 +4,7 @@ import asyncio
 import unittest
 from unittest import mock
 
-from app import afford, chat, documents, purchase, rent, transfers, websearch, widgets
+from app import afford, chat, documents, forecast, purchase, rent, transfers, websearch, whytight, widgets
 
 LUKAS = {
     "customer": {"id": "CUST-001", "language": "de"},
@@ -265,6 +265,72 @@ class RentAndInterestExactly(unittest.TestCase):
         out = chat.exact_answer("mortgage", f, "How much mortgage interest did we pay in 2025, and when does my next tranche mature?")
         self.assertTrue(out["text"].startswith("In 2025 you paid CHF 8'673.38 in mortgage interest (2 interest bookings)."))
         self.assertIn("The next tranche to mature: Festhypothek 8 Jahre (CHF 350'000 at 0.95%)", out["text"])
+
+
+class ScenariosAndTraceableFigures(unittest.TestCase):
+    F = {"today": "2026-11-27", "fixed_monthly": 2500.0, "kpis": {"liquidity": 9000.0}, "payday": {"last_amount": 3000.0},
+         "accounts": [{"name": "Privatkonto", "type": "current", "balance": 6000.0}, {"name": "Jugendsparkonto Lina", "type": "savings", "balance": 3000.0}],
+         "money_left": {"typical_everyday_per_day": 50.0},
+         "upcoming_30": [{"due_date": "2026-11-30", "amount": 400.0, "payee": "Zahnarzt"}, {"due_date": "2026-12-05", "amount": 80.0, "payee": "X"}],
+         "months": [{"month": f"2025-{m:02d}", "income": 4000.0, "spending": 3800.0 if m != 12 else 5200.0, "partial": False} for m in range(1, 13)]
+                   + [{"month": f"2026-{m:02d}", "income": 4000.0, "spending": 3900.0, "partial": m == 11} for m in range(1, 12)]}
+
+    def test_the_months_asked_for_are_projected(self):
+        q = "Komme ich in den nächsten 3 Monaten in einen Engpass?"
+        self.assertTrue(forecast.wanted(q, self.F))
+        self.assertFalse(forecast.wanted("Wie viel habe ich in den letzten 3 Monaten ausgegeben?", self.F))
+        p = forecast.project(self.F, 3, forecast.scenario(q))
+        # today 6'000, still due in November: the 400 bill + 3 days × 50 = 550 -> 5'450 at the end of November
+        self.assertEqual([r["month"] for r in p["rows"]], ["2026-12", "2027-01", "2027-02"])
+        self.assertEqual(p["rows"][0]["end"], 5450 + 4000 - 5200)   # December: last December spent more than the 6-month average
+        self.assertEqual(p["rows"][0]["low"], 5450 + 1000 - 5200)   # before the salary: the usual other income only, everything spent
+        self.assertEqual(p["rows"][1]["spending"], 3900)             # January: the 6-month average is higher than last January (3'800)
+        out = forecast.answer(q, self.F, True)
+        self.assertEqual(len(out["chart"]["labels"]), 3)
+        self.assertTrue(out["links"][0]["path"].startswith("/movements?from=2025-12-01&to=2025-12-31"))
+
+    def test_scenarios_change_the_projection(self):
+        self.assertEqual(forecast.scenario("Was wäre, wenn ich jeden Monat 500 mehr ausgebe?")["monthly"], 500)
+        self.assertEqual(forecast.scenario("what if I spend 300 less a month")["monthly"], -300)
+        once = forecast.scenario("Was wäre, wenn ich im Januar CHF 2000 für Ferien ausgebe?")
+        self.assertEqual((once["once"], once["once_month"]), (2000.0, 1))
+        self.assertTrue(forecast.scenario("Und wenn mein Lohn wegfällt?")["no_salary"])
+        self.assertTrue(forecast.wanted("Und wenn mein Lohn wegfällt?", self.F))
+        base = forecast.project(self.F, 3, forecast.scenario("x"))["rows"][-1]["end"]
+        lost = forecast.project(self.F, 3, forecast.scenario("Und wenn mein Lohn wegfällt?"))["rows"][-1]["end"]
+        self.assertEqual(base - lost, 3 * 3000)
+        self.assertEqual(forecast.project(self.F, 3, forecast.scenario("x"))["left_out"], ["Jugendsparkonto Lina"])  # a child's money is not theirs
+        jan = forecast.project(self.F, 3, once)["rows"]
+        self.assertEqual(jan[1]["spending"], 3900 + 2000)  # January 2027: the higher of last January and the average, plus the trip
+
+    def test_figures_lead_to_their_bookings(self):
+        slots = {"out_m1": chat.number_slots.Slot("CHF 3'900", "Money out, October"), "balance_privatkonto": chat.number_slots.Slot("CHF 2'000", "Balance")}
+        f = {"months": self.F["months"], "accounts": [{"account_id": "A", "name": "Privatkonto", "path": "/accounts/A"}],
+             "categories": {"last_month": {"rows": []}, "last_3_months": {"rows": []}}}
+        out = chat.with_paths(slots, f)
+        self.assertEqual(out["out_m1"].path, "/movements?from=2026-10-01&to=2026-10-31&direction=debit")
+        self.assertEqual(out["balance_privatkonto"].path, "/accounts/A")
+        figs = chat.figures_in("Im Oktober gingen CHF 3'900 raus.", out)
+        self.assertEqual(figs[0]["path"], "/movements?from=2026-10-01&to=2026-10-31&direction=debit")
+
+
+class WhyTight(unittest.TestCase):
+    def test_the_reason_from_the_data(self):
+        f = {"today": "2026-11-27", "payday": {"last_amount": 3002.0}, "accounts": [{"account_id": "P", "path": "/accounts/P"}],
+             "money_left": {"account_id": "P", "account_name": "Privatkonto", "bills_total": 2950.2, "after_bills": 124.96,
+                            "typical_everyday_per_day": 57.93, "expected_everyday": 1621.98, "projected_buffer": -1497.02,
+                            "bills": [{"due_date": "2026-11-27", "payee": "Talgut", "amount": 1640.0}, {"due_date": "2026-11-30", "payee": "Zahnarzt", "amount": 440.0}]},
+             "missing_income": [{"payer": "Patrick", "usual_amount": 1050.0, "last_date": "2026-10-22", "last_booking_id": "BK-1"}],
+             "kpis": {"spending_mtd": 2440.22, "spending_mtd_baseline": 2850.51, "spending_mtd_path": "/movements?x"},
+             "alerts": [{"severity": "urgent", "step": "Pay the CHF 440 now."}]}
+        self.assertTrue(whytight.wanted("Warum ist es diesen Monat so knapp?", f))
+        out = whytight.answer("Warum ist es diesen Monat so knapp?", f, True)
+        self.assertEqual(out["key"], "Weil bis zum Zahltag noch CHF 2'950.20 an Rechnungen anstehen: Danach bleiben nur CHF 124.96.")
+        self.assertIn("Talgut CHF 1'640 (Fr 27.11.)", out["text"])
+        self.assertIn("fehlt diesen Monat noch die Zahlung von Patrick (sonst CHF 1'050", out["text"])
+        self.assertIn("An deinen Ausgaben liegt es nicht", out["text"])
+        self.assertEqual(out["step"], "Pay the CHF 440 now.")
+        self.assertTrue(all(fig.get("path") for fig in out["figures"]))
 
 
 if __name__ == "__main__":

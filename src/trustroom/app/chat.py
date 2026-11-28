@@ -9,6 +9,7 @@ Every answer is grounded in the facts from insights.py:
 
 from __future__ import annotations
 
+import calendar
 import json
 import re
 
@@ -465,7 +466,7 @@ def chat_slots(f: dict, question: str, calm: bool = False) -> number_slots.Slots
     if PURCHASE.search(question) and any(k.startswith("left_after_asked_") for k in out):
         for k in ("left_until_payday", "per_day_until_payday"):
             out.pop(k, None)
-    return out
+    return with_paths(out, f)
 
 
 PURCHASE = re.compile(r"\b(afford|buy|purchase|leisten|kaufen|kauf|anschaff|acheter|comprare)\w*", re.I)
@@ -484,14 +485,89 @@ def _tidy(text: str | None) -> str | None:
 
 
 def figures_in(text: str, slots: number_slots.Slots) -> list[dict]:
-    """The figures that appear in an answer, each with what it means: shown on hover in the chat."""
+    """The figures that appear in an answer, each with what it means (shown on hover) and, where there is one, the
+    bookings behind it (a click opens them in the e-banking)."""
     out, seen = [], set()
-    for s in sorted(slots.values(), key=lambda s: -len(s.value)):
+    for s in sorted(slots.values(), key=lambda s: (-len(s.value), s.path is None)):
         meaningful = len(re.sub(r"\D", "", s.value)) >= 2 or "CHF" in s.value  # not a lone "1"
         if meaningful and len(s.value) <= 40 and s.value in text and s.value not in seen:
             seen.add(s.value)
-            out.append({"value": s.value, "means": s.means})
+            out.append({"value": s.value, "means": s.means, **({"path": s.path} if s.path else {})})
     return out[:12]
+
+
+def _movements(months: list[dict], direction: str | None = None) -> str | None:
+    """The e-banking's movements for these months ("in": credit, "out": debit, "kept": both)."""
+    if not months:
+        return None
+    last = months[-1]["month"]
+    end = f"{last}-{calendar.monthrange(int(last[:4]), int(last[5:7]))[1]:02d}"
+    return f"/movements?from={months[0]['month']}-01&to={end}" + (f"&direction={direction}" if direction else "")
+
+
+def with_paths(slots: number_slots.Slots, f: dict) -> number_slots.Slots:
+    """Each figure the chat may show gets the bookings (or the page) behind it, by what the figure is."""
+    recent = [x for x in f["months"] if not x["partial"]][-12:]
+    direction = {"in": "credit", "out": "debit", "kept": None}
+    accounts = {_slug(a["name"]): a.get("path") for a in f["accounts"]}
+    rows = {name: {_slug(r["category"]): r.get("path") for r in f["categories"][key]["rows"]}
+            for name, key in (("last_month", "last_month"), ("avg_month", "last_3_months"))}
+    ml, k, pending = f.get("money_left") or {}, f.get("kpis") or {}, "/payments?tab=pending"
+    own = next((a.get("path") for a in f["accounts"] if a["account_id"] == ml.get("account_id")), None)
+    goal = (f.get("goals") or [{}])[0].get("path")
+    dream = (f.get("dream") or {}).get("account_path")
+    loans = (f.get("loans") or {}).get("path")
+    portfolio = (f.get("portfolio") or {}).get("path")
+    payday = f.get("payday") or {}
+
+    def path_of(name: str) -> str | None:
+        m = re.fullmatch(r"(in|out|kept)_m(\d+)", name)
+        if m and int(m.group(2)) <= len(recent):
+            return _movements([recent[-int(m.group(2))]], direction[m.group(1)])
+        m = re.fullmatch(r"(in|out|kept)_last_(\d+)m_(?:total|avg)", name)
+        if m:
+            return _movements(recent[-int(m.group(2)):], direction[m.group(1)])
+        m = re.fullmatch(r"(in|out|kept)_change_vs_month_before", name)
+        if m:
+            return _movements(recent[-2:], direction[m.group(1)])
+        if name in ("kept_per_year_at_6m_avg", "avg_income_per_month", "avg_spending_per_month", "avg_left_over_per_month"):
+            return _movements(recent[-6:], {"avg_income_per_month": "credit", "avg_spending_per_month": "debit"}.get(name))
+        if name in ("income_12m", "spending_12m", "kept_12m"):
+            return _movements(recent, {"income_12m": "credit", "spending_12m": "debit"}.get(name))
+        if name in ("spending_per_month_3m", "usual_per_day"):
+            return _movements(recent[-3:], "debit")
+        if name.startswith("balance_"):
+            return accounts.get(name[len("balance_"):])
+        for prefix in ("last_month_", "avg_month_"):
+            if name.startswith(prefix):
+                return rows[prefix[:-1]].get(name[len(prefix):])
+        if re.fullmatch(r"bill_\d+_(?:amount|date)", name) or name in (
+                "payments_next_30_days_total", "next_3_payments_total", "upcoming_total", "next_payment_amount",
+                "next_payment_date", "bills_until_payday", "fixed_costs_per_month"):
+            return pending
+        if name in ("left_until_payday", "per_day_until_payday"):
+            return own
+        if name in ("liquidity", "financial_assets", "assets_change_12m", "months_money_lasts"):
+            return "/accounts"
+        if name == "spent_this_month":
+            return k.get("spending_mtd_path")
+        if name.startswith("savings_goal_"):
+            return goal
+        if name.startswith("goal_"):
+            return dream
+        if name.startswith("mortgage_") or name.startswith("next_renewal"):
+            return loans
+        if name.startswith("portfolio_"):
+            return portfolio
+        if name in ("salary", "last_salary") and payday.get("last_booking_id"):
+            return f"/movements?ids={payday['last_booking_id']}"
+        return None
+
+    out = {}
+    for name, s in slots.items():
+        p = s.path or path_of(name)
+        out[name] = number_slots.Slot(s.value, s.means, p) if p and isinstance(s, number_slots.Slot) and not s.path else s
+    return out
 
 
 # A figure followed by a unit ("per day", "pro Monat") must mean that unit: catches a total written as a daily amount.
@@ -1185,8 +1261,8 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
                             source="apertus", intent=intent, checked=False, suggestions=suggestions(f, profile),
                             web=_web_public(web))
         checked = True  # every figure left in it is checked
-        if dropped:
-            msg["note"] = "Part of the answer was left out because its figures couldn't be checked against your data."
+        if dropped:  # only checked sentences are shown, so the answer is right as it stands; the rest is logged, not shown
+            print(f"chat: {dropped} sentence(s) left out, their figures could not be checked", flush=True)
 
     msg = _strip_raw(msg)  # nothing in curly braces ever reaches the customer
     if msg is None:
