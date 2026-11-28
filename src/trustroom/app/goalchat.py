@@ -267,7 +267,7 @@ async def change(text: str, facts: dict, profile: dict, account_ids: set[str], a
 
     goal = profiles.clean_goal({
         "name": name, "target": amount,
-        "kind": (old or {}).get("kind") or _kind(name),                       # the icon stays as it was
+        "kind": _kind(name),  # the picture follows the new goal (a cruise gets a ship, a house the house)
         "account_id": _keep_account((old or {}).get("account_id"), facts) or _goal_account(facts, profile),
         "target_date": want["target_date"] if want["name"] or want["target_date"] else (old or {}).get("target_date"),
     }, account_ids)

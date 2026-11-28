@@ -10,12 +10,12 @@
 //   Your levers  [40% less shopping +CHF 206] …
 //   [Make it my goal]  [Used one as my goal]
 
-import { THEMES } from "./dream.js";
+import { goalLook } from "./goalart.js";
 import { h, iconEl } from "./util.js";
 
 /** opts: { onGoal(goal) → Promise, nav(path) } */
 export function purchaseCard(c, opts = {}) {
-  const theme = THEMES[c.kind] || THEMES.other;
+  const theme = goalLook({ name: c.product, kind: c.kind });  // a ship for a cruise, a watch for a Rolex
   const maxMonths = Math.max(...c.routes.map((r) => r.months || 0), 1);
   const goalButton = (offer, label, primary) => offer ? h("button", {
     class: `btn ${primary ? "btn-primary" : "btn-ghost"} btn-small`, type: "button",

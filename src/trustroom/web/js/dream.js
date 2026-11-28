@@ -4,6 +4,7 @@
 // All amounts come from the backend (insights.plan_goal); the browser only adds up the chosen levers.
 
 import { chartBox, lineChart } from "./charts.js";
+import { goalLook } from "./goalart.js";
 import { chf, fill, h, iconEl, month } from "./util.js";
 
 const CAR = '<svg viewBox="0 0 160 60" width="96" height="36" aria-hidden="true"><ellipse cx="80" cy="55" rx="70" ry="3" fill="currentColor" opacity=".12"/><path d="M10 44L12 36Q14 31 22 29.5L44 25.5Q60 13.5 82 12.5L96 13Q108 14.5 120 24L140 28Q150 30.5 151 38L151 43.5Q151 46 148.5 46L131 46A13 13 0 0 0 105 46L55 46A13 13 0 0 0 29 46L12.5 46Q10 46 10 44Z" fill="currentColor"/><path d="M50 26.5Q63 16.5 82 15.8L95 16.3Q104 17.3 113.5 25.5Z" fill="#fff" opacity=".55"/><path d="M85 16L87 25.8" stroke="currentColor" stroke-width="2.4"/><path d="M140 31.5L148 33.5" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".8"/><path d="M14 34.5L19 33.6" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".45"/><circle cx="42" cy="46" r="9.5" fill="#1b2328"/><circle cx="42" cy="46" r="4.2" fill="none" stroke="#d7dadc" stroke-width="2"/><circle cx="118" cy="46" r="9.5" fill="#1b2328"/><circle cx="118" cy="46" r="4.2" fill="none" stroke="#d7dadc" stroke-width="2"/></svg>';
@@ -32,7 +33,7 @@ function roadVisual(d, theme) {
   return h("div", { class: "road" },
     h("div", { class: "road-track" }, h("div", { class: "road-done", style: { width: `${Math.max(d.progress * 100, 2)}%` } })),
     [25, 50, 75].map((p) => h("span", { class: "road-tick", style: { left: `${p}%` } }, `${p}%`)),
-    h("div", { class: "road-art", style: { left: `${Math.min(Math.max(d.progress * 100, 7), 90)}%` }, html: theme.art }),
+    h("div", { class: `road-art k-${theme.key || "car"}`, style: { left: `${Math.min(Math.max(d.progress * 100, 7), 90)}%` }, html: theme.art }),
     h("div", { class: "road-flag", title: "Goal", html: '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M5 21V4h1v1h12l-2 4 2 4H6v8z"/></svg>' }));
 }
 
@@ -87,18 +88,18 @@ function ringVisual(d, theme) {
 }
 
 export function goalVisual(d) {
-  const theme = THEMES[d.kind] || THEMES.other;
-  if (d.kind === "car") return roadVisual(d, theme);
-  if (d.kind === "home") return houseVisual(d);
-  if (d.kind === "trip") return flightVisual(d, theme);
-  return ringVisual(d, theme);
+  const theme = goalLook(d);  // the picture follows the goal: a ship for a cruise, a balloon for a balloon ride
+  if (theme.visual === "house") return houseVisual(d);
+  if (theme.visual === "flight") return flightVisual(d, theme);
+  if (theme.visual === "ring") return ringVisual(d, theme);
+  return roadVisual(d, theme);  // the goal's own picture travelling along the road to the flag
 }
 
 // --- The full goal module (its own section) -------------------------------------------------------
 
 export function dream(ctx) {
   const d = ctx.facts.dream;
-  const theme = THEMES[d.kind] || THEMES.other;
+  const theme = goalLook(d);  // the picture follows the goal: a ship for a cruise, a balloon for a balloon ride
   const start = ctx.facts.today.slice(0, 7);
   const on = new Set(d.levers.map((l) => l.category));
   const pctDone = Math.round(d.progress * 100);
@@ -226,7 +227,7 @@ export function dream(ctx) {
 
 /** One-line summary for the Overview, opening the goal section. */
 export function dreamMini(d, onOpen) {
-  const theme = THEMES[d.kind] || THEMES.other;
+  const theme = goalLook(d);  // the picture follows the goal: a ship for a cruise, a balloon for a balloon ride
   return h("button", { class: `dream-mini theme-${d.kind}`, style: { "--accent": theme.accent }, type: "button", onclick: onOpen },
     h("span", { class: "dream-mini-art", html: theme.art }),
     h("span", { class: "dream-mini-main" },
@@ -241,7 +242,7 @@ export function dreamMini(d, onOpen) {
 /** The goal as the centre of the overview, for customers whose main concern it is: where they stand, when they
  *  get there (with the plan and at today's pace) and the two biggest levers. One click opens the full plan. */
 export function dreamHero(d, onOpen) {
-  const theme = THEMES[d.kind] || THEMES.other;
+  const theme = goalLook(d);  // the picture follows the goal: a ship for a cruise, a balloon for a balloon ride
   const done = d.remaining <= 0;
   const levers = [...(d.levers || [])].sort((a, b) => b.saving - a.saving).slice(0, 2);
   const eta = (label, value, sub, quiet) => h("div", { class: `gh-eta ${quiet ? "gh-eta-quiet" : ""}` },

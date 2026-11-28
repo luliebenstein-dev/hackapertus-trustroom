@@ -77,10 +77,10 @@ class ChangeTest(unittest.TestCase):
             out = asyncio.run(g.change(text, FACTS, profile, {"ACC-SAV"}))
         return out, profile
 
-    def test_replaces_the_old_goal_keeps_icon_and_account(self):
+    def test_replaces_the_old_goal_keeps_the_account_new_picture(self):
         old = {"name": "Tesla Model Y", "kind": "car", "target": 44990, "target_date": "2030-01", "account_id": "ACC-SAV"}
         out, profile = self.run_change("Neues Ziel: Weltreise für CHF 20'000", old)
-        self.assertEqual(profile["goal"], {"name": "Weltreise", "kind": "car", "target": 20000.0, "target_date": None, "account_id": "ACC-SAV"})
+        self.assertEqual(profile["goal"], {"name": "Weltreise", "kind": "trip", "target": 20000.0, "target_date": None, "account_id": "ACC-SAV"})
         self.assertTrue(out["room_changed"])
         self.assertIn("«Tesla Model Y» ist entfernt", out["text"])
 
@@ -98,7 +98,7 @@ class ChangeTest(unittest.TestCase):
         with mock.patch.object(g, "look_up", mock.AsyncMock(return_value=None)), mock.patch.object(g.profiles, "log"):
             done = asyncio.run(g.complete("CHF 25'000", FACTS, profile, {"ACC-SAV"}))
         self.assertEqual((profile["goal"]["name"], profile["goal"]["target"]), ("Segelboot", 25000.0))
-        self.assertEqual(profile["goal"]["kind"], "car")                       # the icon stays
+        self.assertEqual(profile["goal"]["kind"], "other")                     # the picture follows the new goal
         self.assertNotIn("pending_goal", profile)
         self.assertTrue(done["room_changed"])
         self.assertIsNone(g.pending_price("CHF 30'000", profile))              # asked once, answered once

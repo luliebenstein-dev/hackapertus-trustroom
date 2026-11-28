@@ -10,6 +10,7 @@ import { installTooltip } from "./charts.js";
 import { renderCalm } from "./calm.js";
 import { renderChat, resetChat } from "./chat.js";
 import { dreamHero, THEMES } from "./dream.js";
+import { goalLook } from "./goalart.js";
 import { closeComposition, composeAttr, composeTarget, initComposer, openComposition } from "./composer.js";
 import { addWidget, connect, isEmbedded, logoutStandalone, navigate, standaloneLogin } from "./host.js";
 import { animateIn, countUp, nameMorphs, transition } from "./motion.js";
@@ -230,8 +231,8 @@ function renderNow() {
       nav: navigate, track: (kind, extra) => track(kind, extra),
       calm: () => calm, openMemory: () => { tab = "memory"; render(); }, onSent: afterTransfer,
       initial: params.get("ask") || null,
-      // A new goal replaces the old one; it keeps the old goal's icon (kind) and account.
-      onGoal: (goal) => api.patch({ goal: { ...goal, kind: room.profile.goal?.kind || goal.kind, account_id: room.profile.goal?.account_id || goal.account_id, target_date: null } })
+      // A new goal replaces the old one: its picture follows the new goal (js/goalart.js), the account stays.
+      onGoal: (goal) => api.patch({ goal: { ...goal, account_id: room.profile.goal?.account_id || goal.account_id, target_date: null } })
         .then((r) => { room = { ...room, ...r, facts: r.facts || room.facts }; render(); toast(`Goal saved: ${goal.name}`); }),
       onRoomChanged: () => api.room(true).then((r) => { room = r; narrative = null; render(); loadNarrative(); }).catch(() => {}),
       onDocument: (doc) => { room = { ...room, documents: [...(room.documents || []), doc] }; },
@@ -311,7 +312,7 @@ function renderNav(layout) {
     "aria-label": label, title: label, onclick }, lead, h("span", { class: "nav-label" }, label),
     on ? h("span", { class: "nav-ink", "data-vt": "nav-ink", "aria-hidden": "true" }) : null);  // the underline glides to the new tab
   const lead = (id) => id === "goal" ? goalArt : SECTION_ICON[id] ? iconEl(SECTION_ICON[id], 15) : null;
-  const goalArt = room.facts.dream ? h("span", { class: "nav-art", html: (THEMES[room.facts.dream.kind] || THEMES.other).art }) : null;
+  const goalArt = room.facts.dream ? h("span", { class: "nav-art", html: goalLook(room.facts.dream).art }) : null;
   return h("nav", { class: `room-nav${simple ? " one-row" : ""}`, "aria-label": "Your TrustRoom", "data-vt": "room-nav" },  // simple: one page, so one row of four, not a lone tab
     h("div", { class: "nav-group" }, sections.map((s) => item(s.label, tab === "room" && section === s.id, () => {
       tab = "room"; section = s.id; settingsOpen = false;

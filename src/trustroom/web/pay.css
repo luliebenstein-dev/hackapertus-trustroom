@@ -206,3 +206,21 @@ body[data-mode="pay"] #app { max-width: 1200px; }
   .buy-route { grid-template-columns: minmax(0, 1fr) auto; }
   .buy-track { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* =============================================================================================
+   The goal's own picture on the progress road (js/goalart.js): a ship for a cruise, a balloon for a balloon ride.
+   ============================================================================================= */
+.road-art svg { display: block; }
+.road-art:not(.k-car) svg { width: 40px; height: 40px; }
+.road-art.k-balloon { bottom: 34px; animation: goal-float 3.6s ease-in-out infinite; }
+.road-art.k-balloon svg { width: 46px; height: 46px; }
+.road-art.k-ship, .road-art.k-boat { animation: goal-sway 3s ease-in-out infinite; transform-origin: 50% 90%; }
+.road-art.k-ship svg { width: 48px; height: 48px; }
+@keyframes goal-float { 0%, 100% { transform: translate(-50%, 0); } 50% { transform: translate(-50%, -6px); } }
+@keyframes goal-sway { 0%, 100% { transform: translateX(-50%) rotate(-2.5deg); } 50% { transform: translateX(-50%) rotate(2.5deg); } }
+@media (prefers-reduced-motion: reduce) { .road-art.k-balloon, .road-art.k-ship, .road-art.k-boat { animation: none; } }
+.gh-art svg { width: auto; max-width: 150px; height: 96px; }
+.gh-art:has(svg[viewBox="0 0 160 60"]) svg { width: 150px; height: auto; }
+.nav-art svg { height: 14px; width: auto; }
+.dream-mini-art svg, .buy-art svg { max-height: 44px; width: auto; }
+.buy-art:has(svg[viewBox="0 0 160 60"]) svg { width: 64px; height: auto; }

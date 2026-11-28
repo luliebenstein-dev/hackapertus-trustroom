@@ -334,8 +334,16 @@ def _gap_plan(gap: float, facts: dict) -> dict | None:
 
 
 def _kind(name: str) -> str:
-    return "car" if re.search(r"auto|car\b|porsche|tesla|bmw|audi|mercedes|vw|volkswagen|toyota|skoda|volvo|mini|"
-                               r"panamera|macan|cayenne|911|model [3ysx]", name, re.I) else "other"
+    """The goal's kind from its name (car / trip / home / other). The page draws the picture from the name itself
+    (web/js/goalart.js: a ship for a cruise, a balloon for a balloon ride, ...); the kind is the fallback."""
+    if re.search(r"haus|häus|wohnung|eigenheim|\bheim\b|\bhome\b|house|apartment|chalet|immobilie", name, re.I) and not re.search(r"boot", name, re.I):
+        return "home"
+    if re.search(r"reise|ferien|urlaub|flug|\btrip\b|travel|holiday|vacation|kreuzfahrt|cruise|ballon|safari", name, re.I):
+        return "trip"
+    if re.search(r"\bauto|\bcar\b|porsche|tesla|\bbmw|audi|mercedes|\bvw\b|volkswagen|toyota|skoda|volvo|\bmini\b|panamera|macan|"
+                 r"cayenne|\b911\b|model [3ysx]|lamborghini|aventador|ferrari|sportwagen|\bsuv\b|fahrzeug", name, re.I):
+        return "car"
+    return "other"
 
 
 _NOT_FOR_GOALS = re.compile(r"jugend|kind|kinder|junior|kids|youth|child", re.I)  # a child's money is never counted
