@@ -693,3 +693,62 @@ body.animate-in .mh-tl-bar { transform-origin: left center; animation: tr-bar-x 
 .sp-afford-out.tight { background: #fbf3e6; }
 .sp-afford-out.hint { color: var(--muted); }
 .sp-afford-out b { font-weight: 620; }
+
+/* =============================================================================================
+   Chat: documents, consent for the web, widgets
+   ============================================================================================= */
+.chat-input { align-items: flex-end; gap: 8px; }
+.chat-clip { flex: none; width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+  display: grid; place-items: center; cursor: pointer; transition: color 0.15s, border-color 0.15s, background-color 0.15s; }
+.chat-clip:hover { color: var(--primary); border-color: var(--primary); background: var(--primary-soft); }
+.chat-clip:focus-visible { outline: none; box-shadow: var(--ring); }
+.chat-attached { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px; }
+.chat-attached:empty { display: none; }
+.chat-attached .doc-chip { margin-top: 8px; }
+.doc-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 12.5px; padding: 4px 6px 4px 9px; border-radius: 8px;
+  background: var(--primary-soft); color: var(--primary); border: 1px solid #d3e3dc; }
+.doc-chip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; font-weight: 550; }
+.doc-chip-x { border: 0; background: none; color: var(--primary); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 3px; border-radius: 4px; }
+.doc-chip-x:hover { background: rgba(31, 92, 85, 0.12); }
+.doc-chip.reading { background: var(--surface-muted); color: var(--muted); border-color: var(--border); padding-right: 10px; }
+.spinner.small { width: 12px; height: 12px; border-width: 2px; }
+.bubble.user.upload { display: inline-flex; align-items: center; gap: 6px; }
+.chat.dropping { box-shadow: 0 0 0 3px var(--primary) inset, var(--shadow); }
+.chat.dropping .chat-list::after { content: "Drop the document to read it inside the bank"; position: sticky; bottom: 0; display: block; text-align: center;
+  padding: 10px; font-size: 13px; font-weight: 600; color: var(--primary); }
+
+.consent { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); display: grid; gap: 8px; }
+.consent-head { display: flex; align-items: center; gap: 7px; font-size: 13.5px; }
+.consent-head .ic { color: var(--primary); }
+.consent-text { margin: 0; font-size: 12.5px; color: var(--muted); }
+.consent-words { display: flex; flex-wrap: wrap; gap: 6px; }
+.consent-words code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; padding: 3px 8px; border-radius: 6px;
+  background: var(--surface-sunk); color: var(--text); border: 1px solid var(--border); }
+.consent-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.consent.done { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 8px 12px; background: transparent; border-style: dashed; }
+
+.widget-card { margin-top: 12px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); overflow: hidden; }
+.widget-card-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.widget-card-head .ic { color: var(--primary); }
+.widget-tag { margin-left: auto; font-size: 11px; font-weight: 650; color: var(--muted); background: var(--surface-sunk); padding: 2px 7px; border-radius: 5px; }
+.widget-card-body { padding: 12px 14px; font-size: 13px; }
+.widget-card-body table { width: 100%; }
+.widget-card-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-top: 1px solid var(--border); background: var(--surface-muted); }
+.widget-done { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; color: var(--good); }
+.web-quote.doc { border-left-color: var(--primary); }
+.web-quote.doc .web-quote-src { color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+
+/* "Add to my dashboard" on every card: visible, not only on hover (the review didn't find it) */
+.module-tools { opacity: 0.6; }
+.module:hover .module-tools, .module:focus-within .module-tools { opacity: 1; }
+/* Memory tab: the customer's documents, each deletable */
+.docs-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px 20px; margin-bottom: 16px; box-shadow: var(--shadow); }
+.docs-head h3 { margin: 0; font-size: 15px; font-weight: 620; display: flex; align-items: center; gap: 7px; }
+.docs-head h3 .ic { color: var(--primary); }
+.docs-head p { margin: 4px 0 10px; }
+.docs-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.docs-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.docs-list li > .ic { color: var(--primary); }
+.docs-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.docs-name b { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docs-empty { margin: 0; }

@@ -20,6 +20,8 @@ services:
       ADAPT_FAST: "true"
       # General knowledge from the web (app/websearch.py). Leave empty to switch web search off.
       SEARCH_URL: "http://searxng:8080"
+      # ti&m's offline OCR (starter/: docker compose up ocr): uploaded documents are read here, inside the bank.
+      OCR_URL: "http://ocr:8002"
     # Optional: LLM_BASE_URL, LLM_API_KEY, LLM_NAME for Apertus (see trustroom/.env.example).
     # Without them, headlines and onboarding notes use deterministic fallbacks.
     env_file:

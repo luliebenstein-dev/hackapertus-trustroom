@@ -60,9 +60,19 @@ STOP = {"Ich", "I", "Bitte", "Please", "CHF", "Fr", "Franken", "Geld", "Money", 
         "Heute", "Today", "Tomorrow", "Den", "Die", "Das", "The", "Mein", "Meine", "My", "Er", "Sie", "Ihm", "Ihr"}
 
 
+# "Erstelle mir ein Widget mit allen Zahlungen der nächsten 30 Tage" opened a CHF 30 transfer: "Zahlungen" matched the
+# verb and "30 Tage" the amount. A list, an overview, a widget or a period is never a transfer, unless they say "überweise".
+_NOT_A_TRANSFER = re.compile(r"\b(widget\w*|dashboard\w*|kachel\w*|liste\w*|list\w*|übersicht\w*|overview|anstehend\w*|upcoming|"
+                             r"fällig\w*|faellig\w*|due|zeig\w*|show\w*|welche\w*|which|wie viele?|how (?:much|many)|"
+                             r"(?:nächsten|naechsten|next|letzten|last|kommenden|coming)\s+\d+\s+(?:tage?n?|days?|wochen?|weeks?|monate?n?|months?))\b", re.I)
+_SURELY_A_TRANSFER = re.compile(r"\b(überweis\w*|ueberweis\w*|send money|geld schick\w*|wire)\b", re.I)
+
+
 def is_request(text: str) -> bool:
     """A request to send money now (not a question about one that was sent, not 'how does a transfer work')."""
     if not text or not VERB.search(text) or PAST.search(text):
+        return False
+    if _NOT_A_TRANSFER.search(text) and not _SURELY_A_TRANSFER.search(text):
         return False
     t = IBAN.sub(" ", text)
     return bool(IBAN.search(text) or AMOUNT.search(t) or re.search(r"\b(überweis|ueberweis|transfer|send money|geld schick)", text, re.I))

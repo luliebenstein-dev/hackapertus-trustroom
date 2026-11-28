@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 
+from .documents import DOC_RULES
 from . import calc, llm, memory, slots as number_slots, websearch
 from .profile import tone_of
 from .insights import _fmt_chf, _fmt_day, _d
@@ -174,10 +175,19 @@ def exact_answer(intent: str | None, f: dict, question: str = "") -> dict:
                 "links": [{"label": "Open portfolio", "path": p["path"]}]}
     if intent == "mortgage" and f.get("loans"):
         L = f["loans"]
-        t = L["tranches"][0]
+        t = min(L["tranches"], key=lambda x: x["maturity_date"])  # the next one to mature
+        nxt = f"The next tranche to mature: {t['product']} ({_fmt_chf(t['balance'])} at {t['rate']}%) on {_fmt_day(t['maturity_date'], today)}."
+        last_year = int(f["today"][:4]) - 1
+        # "How much mortgage interest did we pay in 2025?" asks for what was paid, not today's yearly rate (a reference question)
+        if L.get("interest_last_year") is not None and re.search(rf"\b(paid|pay|bezahlt\w*|gezahlt\w*|belastet|{last_year}|last year|letztes jahr|vorjahr)\b", question, re.I):
+            paid = f"{L['interest_last_year']:,.2f}".replace(",", "'")
+            ids = L.get("interest_last_year_ids") or []
+            return {"text": (f"In {last_year} you paid CHF {paid} in mortgage interest ({len(ids)} interest bookings). " + nxt
+                             + f" At today's rates the interest is about {_fmt_chf(L['annual_interest'])} a year."),
+                    "links": ([{"label": f"{last_year} interest bookings", "path": f"/movements?ids={','.join(ids)}"}] if ids else [])
+                             + [{"label": "Open mortgage", "path": t["path"]}]}
         return {"text": (f"Your mortgage totals {_fmt_chf(L['total'])} in {len(L['tranches'])} tranches, about "
-                         f"{_fmt_chf(L['annual_interest'])} interest a year. The next one to renew: {t['product']} "
-                         f"({_fmt_chf(t['balance'])} at {t['rate']}%) on {_fmt_day(t['maturity_date'], today)}."),
+                         f"{_fmt_chf(L['annual_interest'])} interest a year. " + nxt),
                 "links": [{"label": "Open mortgage", "path": t["path"]}]}
     if intent == "savings" and f["goals"]:
         g = f["goals"][0]
@@ -1053,7 +1063,7 @@ def asks_other_period(question: str, f: dict) -> bool:
     return bool(named) and (not last or calc.MONTHS[int(last[5:7]) - 1] not in named or len(named) > 1)
 
 
-async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = False) -> dict:
+async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = False, web_step: dict | None = None) -> dict:
     question = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")[:1000]
     if is_advice_request(question):  # guardrail first: no investment advice, with or without a model
         return await _exact_reply(advice_answer(f), question, "advice")
@@ -1065,20 +1075,11 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
     # General knowledge (laws, limits, prices, current rates): a web search without any customer data (websearch.py).
     # When Apertus decides a search is needed, it wins over a fixed answer: live, "Was kostet ein Tesla Model Y?" got
     # the fixed goal answer and "Steuern … mit 84500 Lohn" the payday answer, because of a keyword ("Tesla", "Lohn").
-    web, web_status = None, "not_needed"
-    web_allowed = profile.get("ui", {}).get("web_search", True)
-    if websearch.ENABLED and llm.ENABLED and not web_allowed and websearch.EXPLICIT.search(question):
-        web_status = "off"
-    elif websearch.ENABLED and llm.ENABLED and web_allowed and websearch.worth_asking(question):
-        query = await websearch.plan_query(question, f)
-        # Swiss prices are on Swiss (German-language) pages, whatever language the customer asks in.
-        price = websearch.asks_price(question, f)
-        found = await websearch.search(query, "de" if price or NON_ENGLISH.search(question) else "en") if query else []
-        if found:
-            web, web_status = {"query": query, "results": found}, "found"
-            exact = {"text": None, "links": exact["links"]}  # the general answer, with their own figures alongside
-        elif query:
-            web_status = f'nothing:{query}'
+    # Whether the web was searched is decided before (main.web_step): only with the customer's consent, for exactly
+    # the words they approved. Here only its outcome: results to answer from, or a note what happened.
+    web, web_status = (web_step or {}).get("web"), (web_step or {}).get("status", "not_needed")
+    if web:
+        exact = {"text": None, "links": exact["links"]}  # the general answer, with their own figures alongside
     if exact["text"]:
         return await _exact_reply(exact, question, intent)
 
@@ -1095,12 +1096,14 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
         tone=llm.TONE_GUIDE["reassuring" if calm else tone_of(profile)], calm=CALM_RULE if calm else "",
         situation=_situation(f, question), figures=_slot_lines(slots),
         memories="\n".join(f"- [{m['id']}] {m['text']}" for m in picked) or "(none yet)")
-    if web:
+    if web and web.get("document"):  # an uploaded document as the source (documents.ask_apertus)
+        system += DOC_RULES.format(name=web["document"]) + "\n<web>\n" + websearch.prompt_block(web["query"], web["results"], web["document"]) + "\n</web>"
+    elif web:
         system += websearch.WEB_RULES + "\n<web>\n" + websearch.prompt_block(web["query"], web["results"]) + "\n</web>"
     else:
         system += websearch.status_note(web_status, websearch.ENABLED)
     web_results = web["results"] if web else None
-    options = websearch.quote_options(web_results) if web else {}
+    options = websearch.quote_options(web_results, whole=bool(web.get("document"))) if web else {}
 
     def quotes_of(m: dict | None) -> list[dict]:
         """The source sentences Apertus picked, word for word (their figures never pass through its own wording)."""
@@ -1160,6 +1163,13 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
             german = bool(NON_ENGLISH.search(question))
             return _message("Das sagen die Quellen." if german else "Here is what the sources say.", "", source="apertus", intent=intent, checked=True,
                             suggestions=suggestions(f, profile), web=_web_public(web), quotes=quotes_of(parsed))
+        if msg is None and web and not web.get("document"):  # Apertus picked nothing: the sentences that match the question best
+            picked = websearch.keyword_quotes(question, list(options.values()))
+            if picked:
+                german = bool(NON_ENGLISH.search(question))
+                return _message("Das sagen die Quellen, wörtlich:" if german else "Here is what the sources say, word for word:", "",
+                                source="apertus", intent=intent, checked=True, suggestions=suggestions(f, profile),
+                                web=_web_public(web), quotes=picked)
         if msg is None and web:  # sources exist, but no figure could be checked: say so, point to them
             german = bool(NON_ENGLISH.search(question))
             return _message("Ich habe Quellen gefunden, kann die Zahlen daraus aber nicht sicher genug wiedergeben." if german

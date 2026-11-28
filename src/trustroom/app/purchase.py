@@ -150,6 +150,7 @@ def product_from_question(question: str) -> str | None:
         if not m:
             continue
         name = _PRODUCT_END.sub("", m.group("p")).strip(" -\"'«»“”")
+        name = re.sub(r"\s+(?:mit|with|von|from|aus|out of|über|ueber|on)\s+(?:meine\w*|my|unsere\w*|our|den|dem|der|the)\b.*$", "", name, flags=re.I).strip()
         name = re.sub(r"^(?:ein|eine|einen|der|die|das|den|a|an|the|neue[nrs]?|new)\s+", "", name, flags=re.I)
         words = name.split()
         if 1 <= len(words) <= 5 and re.search(r"[^\W\d_]{2,}", name) and not re.match(r"(?:mich|mir|mein\w*|my|me|it|es|das)\b", name, re.I):
@@ -342,8 +343,27 @@ def _goal_account(facts: dict, profile: dict) -> str | None:
     return savings[0]["account_id"] if savings and savings[0]["account_id"] != own else None
 
 
-async def answer(question: str, facts: dict, profile: dict) -> dict | None:
-    """The whole answer, or None if the question isn't about a product (the normal chat answers then)."""
+def ask_search(product: str, clean: str, profile: dict, T) -> dict:
+    """Nothing leaves the bank without the customer's yes: ask for the price, and offer to look it up, showing exactly
+    the searches that would be sent (only the product's name with words like "Preis Schweiz"). The next message with
+    only a price ("CHF 5'000") works as before (goalchat.complete)."""
+    profile["pending_goal"] = {"name": product, "target_date": None, "at": time.time(), "de": T(True, False)}
+    old = (profile.get("goal") or {}).get("name")
+    return {"key": T(f"Was kostet «{product}»? Nenn mir den Preis, dann rechne ich es dir durch.",
+                     f"How much is “{product}”? Tell me the price and I'll work it out for you."),
+            "text": T(f"Schreib z. B. «CHF 5'000»; daraus mache ich auf Wunsch dein neues Sparziel «{product}»."
+                      + (f" Bis dahin bleibt «{old}» dein Ziel." if old and old != product else "")
+                      + "\nOder ich suche den Preis im Internet, wenn du es erlaubst. Dann gingen nur die Suchbegriffe unten hinaus, nichts über dich.",
+                      f"Write e.g. “CHF 5,000”; if you like, I'll make “{product}” your new savings goal."
+                      + (f" Until then, “{old}” stays your goal." if old and old != product else "")
+                      + "\nOr I look the price up on the internet if you allow it. Only the search words below would leave the bank, nothing about you."),
+            "step": None, "links": [], "source": "purchase", "intent": "price_consent", "checked": True, "profile_changed": True,
+            "consent": {"query": clean, "kind": "price", "queries": _queries(product)}}
+
+
+async def answer(question: str, facts: dict, profile: dict, approved: str | None = None) -> dict | None:
+    """The whole answer, or None if the question isn't about a product (the normal chat answers then).
+    approved: the search words the customer allowed (the "query" of an earlier ask_search); without them nothing is searched."""
     de = bool(re.search(r"[äöü]|\b(ich|mir|mich|wie|was|kostet|leisten|spare\w*|und|ob|kann|einen?)\b", question, re.I))
     T = (lambda d, e: d) if de else (lambda d, e: e)
     given = given_price(question) if AFFORD.search(question) else None
@@ -364,6 +384,12 @@ async def answer(question: str, facts: dict, profile: dict) -> dict | None:
     if not clean:
         return None
     product = product_of(clean, question) or product
+    if approved and " ".join(approved.split()) != clean:  # Apertus named it a little differently this time: their yes counts
+        named = product_of(" ".join(approved.split()), question)
+        if named:
+            product, clean = named, " ".join(approved.split())
+    if approved is None or " ".join(approved.split()) != clean:
+        return ask_search(product, clean, profile, T)
     results = await _results(product)
     product = canonical(product, results)  # "orsche panamera" -> "Porsche Panamera", as the sources write it
     clean = websearch.sanitize(f"{product} Preis Schweiz", facts, product=True) or clean

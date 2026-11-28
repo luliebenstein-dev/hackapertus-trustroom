@@ -218,7 +218,7 @@ async def complete(text: str, facts: dict, profile: dict, account_ids: set[str])
     return await change(sentence, facts, profile, account_ids)
 
 
-async def change(text: str, facts: dict, profile: dict, account_ids: set[str]) -> dict:
+async def change(text: str, facts: dict, profile: dict, account_ids: set[str], allow_web: bool = False) -> dict:
     """Apply the change to the profile (the caller saves it) and say what happened."""
     de = bool(re.search(r"[äöü]|\b(ich|mein|meine|ziel|auf|für|spare\w*|ändere?|neues|ab jetzt|bitte)\b", text, re.I))
     T = (lambda d, e: d) if de else (lambda d, e: e)
@@ -244,7 +244,7 @@ async def change(text: str, facts: dict, profile: dict, account_ids: set[str]) -
         return reply(T("Worauf möchtest du sparen?", "What would you like to save for?"),
                      T("Schreib z. B. «Neues Ziel: E-Bike für CHF 3'000».", "Write e.g. “New goal: e-bike for CHF 3,000”."))
     amount, source, web, quotes, unit = want["amount"], "given", None, [], None
-    if not amount and want["name"]:  # a price they name is taken as it is; only without one does the bank look it up
+    if not amount and want["name"] and allow_web:  # a price they name is taken as it is; a lookup only with their consent
         qty, item = want.get("quantity"), want.get("item")
         try:
             if qty and item:  # "10000 Bigmacs": the price of one, times the count
@@ -263,7 +263,7 @@ async def change(text: str, facts: dict, profile: dict, account_ids: set[str]) -
     if not amount and old and not want["name"]:  # only the date changed: the amount stays
         amount, source = old["target"], "old"
     if not amount:  # no price on the web: ask for it; the goal is created as soon as they name one
-        return ask_price(name, profile, T, searched=bool(want["name"]), target_date=want["target_date"])
+        return ask_price(name, profile, T, searched=bool(want["name"]) and allow_web, target_date=want["target_date"])
 
     goal = profiles.clean_goal({
         "name": name, "target": amount,

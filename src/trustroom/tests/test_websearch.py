@@ -138,7 +138,9 @@ class ChatWithWeb(unittest.TestCase):
     def setUp(self):
         self.f = build_facts(raw_customer(), TODAY) | {"dream": None}
 
-    def ask(self, question, answers, profile=None, results=RESULTS, query="Säule 3a Maximalbetrag 2026"):
+    def ask(self, question, answers, profile=None, results=RESULTS, query="Säule 3a Maximalbetrag 2026", consent=True):
+        """The whole way, as main.chat_endpoint runs it: the bank offers a search (nothing sent), the customer says yes
+        (consent=True) for the words shown, the bank searches exactly those, Apertus answers from the results."""
         fake = FakeModel(*[json.dumps(a) if isinstance(a, dict) else a for a in answers])
         searched = []
 
@@ -146,10 +148,41 @@ class ChatWithWeb(unittest.TestCase):
             searched.append((q, language))
             return results
 
+        p = profile or new_profile("CUST-T")
+        offer, german = p["ui"].get("web_search", True), bool(chat.NON_ENGLISH.search(question))
         with mock.patch.multiple(llm, ENABLED=True, _client=fake, LLM_NAME="test-model"), \
                 mock.patch.multiple(websearch, ENABLED=True, search=fake_search):
-            out = asyncio.run(chat.answer([{"role": "user", "content": question}], self.f, profile or new_profile("CUST-T")))
+            first = asyncio.run(websearch.step(question, self.f, None, offer, german))
+            self.assertEqual(searched, [])  # nothing leaves the bank before the customer's yes
+            step = first
+            if consent and first.get("consent"):
+                step = asyncio.run(websearch.step(question, self.f, first["consent"]["query"], offer, german))
+            out = asyncio.run(chat.answer([{"role": "user", "content": question}], self.f, p, web_step=step))
+            if first.get("consent") and not out.get("web"):
+                out["consent"] = first["consent"]
         return out, fake, searched
+
+    def test_nothing_is_searched_without_a_yes(self):
+        out, fake, searched = self.ask("Wie hoch ist der Maximalbetrag für die Säule 3a 2026?",
+                                       ["Säule 3a Maximalbetrag 2026", self.msg("Den genauen Betrag kann ich unten im Internet nachschlagen lassen.")],
+                                       consent=False)
+        self.assertEqual(searched, [])
+        self.assertEqual(out["consent"], {"query": "Säule 3a Maximalbetrag 2026", "kind": "web"})  # the exact words shown
+        self.assertIsNone(out.get("web"))
+        self.assertIn("NOT searched", fake.calls[1]["messages"][0]["content"])  # Apertus knows, and never claims a search
+
+    def test_only_the_approved_words_are_searched_cleaned_again(self):
+        f = self.f
+        with mock.patch.multiple(llm, ENABLED=True), mock.patch.multiple(websearch, ENABLED=True):
+            searched = []
+
+            async def fake_search(q, language="en"):
+                searched.append(q)
+                return RESULTS
+            with mock.patch.object(websearch, "search", fake_search):
+                step = asyncio.run(websearch.step("pillar 3a?", f, "pillar 3a maximum Test Person CHF 1'482", True, False))
+        self.assertEqual(searched, ["pillar 3a maximum"])  # a tampered approval loses the personal parts too
+        self.assertEqual(step["web"]["query"], "pillar 3a maximum")
 
     def msg(self, key, body=""):
         return {"key": key, "body": body, "step": None, "memories_used": [], "remember": []}

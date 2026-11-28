@@ -32,7 +32,23 @@ export const api = {
   decide: (id, accept) => call("POST", `api/suggestions/${encodeURIComponent(id)}`, { accept }),
   reset: (scope) => call("POST", "api/profile/reset", { scope }),
   narrative: (calm = false) => call("GET", `api/narrative${calm ? "?calm=true" : ""}`),
-  chat: (messages, calm = false) => call("POST", "api/chat", { messages, calm }),
+  // extra: { web_query (the search words the customer allowed), last_widget, document_ids }
+  chat: (messages, calm = false, extra = {}) => call("POST", "api/chat", { messages, calm, ...extra }),
+  documents: {
+    /** The file as it is (no form encoding), its name in a header: stored at the bank, read by the bank's OCR. */
+    upload: async (file) => {
+      const response = await fetch("api/documents", { method: "POST", body: file,
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": file.type || "application/octet-stream", "X-Filename": encodeURIComponent(file.name) } });
+      if (!response.ok) {
+        let message = `${response.status}`;
+        try { message = (await response.json()).detail || message; } catch { /* not JSON */ }
+        throw new Error(message);
+      }
+      return response.json();
+    },
+    list: () => call("GET", "api/documents"),
+    remove: (id) => call("DELETE", `api/documents/${encodeURIComponent(id)}`),
+  },
   exportProfile: () => call("GET", "api/profile/export"),
   deleteProfile: () => call("DELETE", "api/profile"),
   compose: (request, opts) => call("POST", "api/compose", request, opts),

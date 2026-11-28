@@ -15,6 +15,7 @@ import { addWidget, connect, isEmbedded, logoutStandalone, navigate, standaloneL
 import { animateIn, countUp, nameMorphs, transition } from "./motion.js";
 import { analystSections, renderAnalyst } from "./analyst.js";
 import { homeSections, isHomeowner, renderHome } from "./homeowner.js";
+import { renderDocuments } from "./documents.js";
 import { renderMemory } from "./memory.js";
 import { renderPay, resetPay } from "./pay.js";
 import { MODULES } from "./modules.js";
@@ -231,13 +232,28 @@ function renderNow() {
       onGoal: (goal) => api.patch({ goal: { ...goal, kind: room.profile.goal?.kind || goal.kind, account_id: room.profile.goal?.account_id || goal.account_id, target_date: null } })
         .then((r) => { room = { ...room, ...r, facts: r.facts || room.facts }; render(); toast(`Goal saved: ${goal.name}`); }),
       onRoomChanged: () => api.room(true).then((r) => { room = r; narrative = null; render(); loadNarrative(); }).catch(() => {}),
+      onDocument: (doc) => { room = { ...room, documents: [...(room.documents || []), doc] }; },
+      // A widget asked for in the chat: previewed with the module's own body, pinned to the e-banking dashboard on a click.
+      widgetPreview: (spec) => {
+        const res = MODULES[spec.module]?.({ ...moduleCtx(), days: spec.days });
+        return res?.widget ? { title: res.widget().title, body: res.body } : null;
+      },
+      pinChart: async (widget) => {
+        await addWidget(context, widget);
+        if (!standard) track("pin", { module: "cashflow" });
+      },
+      pinWidget: async (spec) => {
+        const res = MODULES[spec.module]({ ...moduleCtx(), days: spec.days });
+        await addWidget(context, res.widget());
+        if (!standard) track("pin", { module: spec.module });
+      },
     });
     content = [h("div", { class: "view-chat", "data-vt": "view" }, chatEl)];
   } else if (tab === "pay") {
     payEl ||= renderPay({ nav: navigate, onSent: afterTransfer });
     content = [h("div", { class: "view-pay", "data-vt": "view" }, payEl)];
   } else if (tab === "memory") {
-    content = [h("div", { class: "view-memory", "data-vt": "view" }, renderMemory({ nav: navigate, llm: room.llm }))];
+    content = [h("div", { class: "view-memory", "data-vt": "view" }, renderDocuments(), renderMemory({ nav: navigate, llm: room.llm }))];
   } else if (!standard && layout.mode === "simple") {
     const extra = layout.modules.filter((m) => !SIMPLE_BUILT_IN.has(m.id));
     content = [
@@ -294,7 +310,7 @@ function sectionedRoom(layout) {
   const sections = layout.sections || [{ id: "overview", label: "Overview" }];
   const status = MODULES.status(moduleCtx()).body;
   const deskCtx = {
-    facts: room.facts, nav: navigate,
+    facts: room.facts, nav: navigate, documents: room.documents || [],
     card: (id, size) => { const m = layout.modules.find((x) => x.id === id); return m ? card({ ...m, size }, { personal }) : null; },
     go: (id) => { section = id; render(); window.scrollTo(0, 0); },
     rerender: () => render(),
@@ -562,7 +578,7 @@ function renderSettings() {
     section_("Your controls",
       toggle("Lock my view", p.ui?.view_locked, (v) => refreshLayout(api.patch({ view_locked: v }), v ? "View locked" : "View unlocked"), "Nothing changes by itself."),
       toggle("Large text", p.ui?.large_text, (v) => refreshLayout(api.patch({ large_text: v }))),
-      toggle("Look up general questions on the web", p.ui?.web_search !== false, (v) => refreshLayout(api.patch({ web_search: v }), v ? "Web search on" : "Web search off"),
+      toggle("Offer to look general facts up on the web (asks you each time, shows the exact words)", p.ui?.web_search !== false, (v) => refreshLayout(api.patch({ web_search: v }), v ? "The chat may offer web lookups" : "No web lookups"),
         "Only the general question is searched, never your name, amounts or accounts. You see each search under the answer."),
       h("div", { class: "setting-row" }, h("span", { class: "small" }, "Get in touch"),
         h("div", { class: "seg small-seg" }, [["on_demand", "Only when needed"], ["weekly", "Weekly"], ["daily", "On changes"]].map(([id, label]) =>
