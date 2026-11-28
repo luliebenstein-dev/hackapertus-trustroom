@@ -104,14 +104,18 @@ export function dream(ctx) {
   const pctDone = Math.round(d.progress * 100);
   const compact = ctx.mode === "simple";
 
+  let topUp = 0;  // "what if I put aside a little more": only in the browser, never saved
   const outcome = h("div", { class: "dream-outcome" });
   const chartHolder = h("div", { class: "dream-chart" });
   const milestoneList = h("ul", { class: "milestones" });
 
   const paint = () => {
     const extra = d.levers.filter((l) => on.has(l.category)).reduce((s, l) => s + l.saving, 0);
-    const perMonth = Math.max(d.capacity, 0) + extra;
+    const planned = Math.max(d.capacity, 0) + extra;
+    const perMonth = planned + topUp;
     const months = d.remaining <= 0 ? 0 : perMonth > 0 ? Math.ceil(d.remaining / perMonth) : null;
+    const without = d.remaining <= 0 || planned <= 0 ? null : Math.ceil(d.remaining / planned);
+    const sooner = topUp && months !== null && without !== null ? without - months : 0;
     const eta = months === null ? null : addMonths(start, months);
     const vsDate = d.target_date && eta
       ? (eta <= d.target_date ? "in time for your date" : `${monthsBetween(d.target_date, eta)} months after your date`)
@@ -120,7 +124,8 @@ export function dream(ctx) {
       h("div", { class: "dream-eta main" },
         h("div", { class: "eta-label" }, "With your plan"),
         h("div", { class: "dream-eta-value" }, d.remaining <= 0 ? "Reached" : eta ? month(eta, { long: true, year: true }) : "–"),
-        h("div", { class: "small" }, `${chf(perMonth, { round: true })} a month${vsDate ? " · " + vsDate : ""}`)),
+        h("div", { class: "small" }, `${chf(perMonth, { round: true })} a month${vsDate ? " · " + vsDate : ""}`),
+        sooner > 0 ? h("div", { class: "dream-sooner" }, `${sooner} month${sooner > 1 ? "s" : ""} sooner with your extra ${chf(topUp, { round: true })}`) : null),
       h("div", { class: "dream-eta" },
         h("div", { class: "eta-label" }, "At your current pace"),
         h("div", { class: "dream-eta-value dim" }, d.remaining <= 0 ? "Reached" : d.eta_current ? month(d.eta_current, { long: true, year: true }) : "not yet"),
@@ -167,6 +172,21 @@ export function dream(ctx) {
         }))
     : null;
 
+  // A slider on top of the levers: a little more each month, and the date moves while you drag.
+  const topUpOut = h("output", { class: "dream-topup-value" }, "+CHF 0");
+  const topUpSlider = h("input", { type: "range", min: "0", max: "500", step: "25", value: "0", class: "mh-slider", "aria-label": "Extra a month on top of your plan" });
+  topUpSlider.addEventListener("input", () => {
+    topUp = Number(topUpSlider.value);
+    topUpOut.textContent = `+${chf(topUp, { round: true })}`;
+    topUpSlider.style.setProperty("--p", `${(topUp / 500) * 100}%`);
+    paint();
+  });
+  topUpSlider.addEventListener("change", () => ctx.track("toggle", { module: "dream" }));
+  const topUpBox = d.remaining > 0 ? h("div", { class: "dream-topup" },
+    h("div", { class: "dream-topup-head" }, h("span", {}, h("b", {}, "And on top "), h("span", { class: "muted small" }, "What if you put aside a little more?")), topUpOut),
+    topUpSlider,
+    h("div", { class: "mh-scale muted" }, h("span", {}, "CHF 0"), h("span", {}, "CHF 500 a month"))) : null;
+
   const calc = h("div", { class: "breakdown" },
     h("div", { class: "row" }, h("span", {}, "Average left over per month (last 12 months)"), h("span", { class: "num" }, chf(d.avg_net_12m))),
     h("div", { class: "row sub" }, h("span", {}, "− paid into pillar 3a (locked until retirement)"), h("span", { class: "num" }, chf(-d.pillar3a_per_month))),
@@ -187,7 +207,7 @@ export function dream(ctx) {
     ? h("div", { class: `dream compact theme-${d.kind}`, style: { "--accent": theme.accent } }, head, goalVisual(d), outcome, moreInfo)
     : h("div", { class: `dream theme-${d.kind}`, style: { "--accent": theme.accent } },
         h("div", { class: "dream-main" }, head, goalVisual(d), outcome, milestoneList),
-        h("div", { class: "dream-side" }, levers, chartHolder, moreInfo));
+        h("div", { class: "dream-side" }, levers, topUpBox, chartHolder, moreInfo));
 
   return {
     body,

@@ -4,6 +4,38 @@
 
 import { chf, day, daysUntil, h, iconEl } from "./util.js";
 
+/** "Can I afford this?": type an amount, see what is left until payday and per day. Calculated here, nothing is sent. */
+function affordCheck(ml, ctx) {
+  const out = h("p", { class: "sp-afford-out", "aria-live": "polite" });
+  const input = h("input", { class: "sp-afford-in", type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "e.g. 80", "aria-label": "Amount in francs" });
+  const days = Math.max(ml.days, 1);
+  const usual = ml.typical_everyday_per_day;
+  const say = (tone, ...parts) => { out.className = `sp-afford-out ${tone}`; out.replaceChildren(...parts); };
+  input.addEventListener("input", () => {
+    const raw = input.value.trim().replace(/[’'\s]/g, "").replace(",", ".");
+    if (!raw) { say(""); return; }
+    const x = Number(raw);
+    if (!Number.isFinite(x) || x <= 0) { say("hint", "Type an amount in francs, for example 80."); return; }
+    const left = ml.after_bills - x;
+    if (left < 0) {
+      say("tight", h("b", {}, `That is ${chf(-left)} more than you have left until payday. `),
+        `Payday is ${day(ml.until)}, in ${ml.days} days. If it can wait until then, it is easier.`);
+      return;
+    }
+    const perDay = left / days;
+    say(usual && perDay < usual ? "tight" : "ok",
+      h("b", {}, `Afterwards ${chf(left)} would be left, about ${chf(perDay)} a day. `),
+      usual ? (perDay < usual ? `You usually spend about ${chf(usual)} a day on everyday things.` : `That still covers the ${chf(usual)} a day you usually need.`) : "");
+  });
+  const el = h("details", { class: "more-details sp-afford" }, h("summary", {}, "Can I afford something?"),
+    h("div", { class: "sp-afford-body" },
+      h("label", { class: "sp-afford-field" }, h("span", {}, "CHF"), input),
+      out,
+      h("p", { class: "muted small" }, "Only a quick sum with your own numbers. Nothing is booked or sent.")));
+  el.addEventListener("toggle", () => { if (el.open) { ctx.track("expand", { module: "money_left", detail: true }); input.focus(); } });
+  return el;
+}
+
 const STATUS = {
   good: { label: "All good", title: "Nothing needs doing right now" },
   attention: { label: "Worth a look", title: "A few things are worth a look" },
@@ -45,6 +77,7 @@ export function renderSimple(ctx) {
             : `more in bills than on your account, ${ml.days} days to go`),
         h("div", { class: "sp-bar", role: "img", "aria-label": `${Math.round(share * 100)}% of your balance is left after the bills` },
           h("span", { style: { width: `${share * 100}%` } })),
+        ml.after_bills > 0 ? affordCheck(ml, ctx) : null,
         details("How is this calculated?", h("div", { class: "breakdown" },
           h("div", { class: "row" }, h("span", {}, ml.account_name), h("span", { class: "num" }, chf(ml.balance))),
           ml.bills.map((b) => h("div", { class: "row sub" }, h("span", {}, `− ${b.payee}, ${day(b.due_date, { weekday: false })}`), h("span", { class: "num" }, chf(-b.amount)))),

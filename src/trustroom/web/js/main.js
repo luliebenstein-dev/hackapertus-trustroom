@@ -277,7 +277,7 @@ function renderNav(layout) {
     on ? h("span", { class: "nav-ink", "data-vt": "nav-ink", "aria-hidden": "true" }) : null);  // the underline glides to the new tab
   const lead = (id) => id === "goal" ? goalArt : SECTION_ICON[id] ? iconEl(SECTION_ICON[id], 15) : null;
   const goalArt = room.facts.dream ? h("span", { class: "nav-art", html: (THEMES[room.facts.dream.kind] || THEMES.other).art }) : null;
-  return h("nav", { class: "room-nav", "aria-label": "Your TrustRoom", "data-vt": "room-nav" },
+  return h("nav", { class: `room-nav${simple ? " one-row" : ""}`, "aria-label": "Your TrustRoom", "data-vt": "room-nav" },  // simple: one page, so one row of four, not a lone tab
     h("div", { class: "nav-group" }, sections.map((s) => item(s.label, tab === "room" && section === s.id, () => {
       tab = "room"; section = s.id; settingsOpen = false;
       if (personal) track("toggle", { module: s.id === "goal" ? "dream" : "status" });
