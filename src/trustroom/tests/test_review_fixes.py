@@ -82,6 +82,18 @@ class WebOnlyWithConsent(unittest.TestCase):
             asyncio.run(purchase.answer("Was kostet ein Porsche Panamera?", LUKAS, {}, approved="Porsche Panamera Preis Schweiz"))
         self.assertEqual(sorted(searched), sorted(purchase._queries("Porsche Panamera")))
 
+    def test_a_trip_is_searched_as_a_trip(self):
+        name = purchase.product_from_question("Was kostet eine zweiwöchige Japanreise?")
+        self.assertEqual(name, "Zweiwöchige Japanreise")  # no "E" left over from "eine"
+        self.assertEqual(purchase._queries(name), ["Zweiwöchige Japanreise Preis Schweiz", "Zweiwöchige Japanreise Kosten",
+                                                   "Zweiwöchige Japanreise ab CHF", "Zweiwöchige Japanreise Angebot CHF",
+                                                   "Zweiwöchige Japanreise Kosten pro Person"])  # no "Neupreis", no "kaufen"
+        for q, want in [("Was kostet ein Porsche Panamera?", "Porsche Panamera"), ("Was kostet einen Kaffee?", "Kaffee"),
+                        ("Kann ich mir eine Kreuzfahrt leisten?", "Kreuzfahrt"), ("Was kostet das iPhone 17?", "iPhone 17"),
+                        ("Can I afford an e-bike?", "E-bike")]:
+            self.assertEqual(purchase.product_from_question(q), want, q)
+        self.assertIn("Neupreis", " ".join(purchase._queries("Porsche Panamera")))  # things keep their shopping searches
+
     def test_the_japan_question_is_not_a_product(self):
         q = "Kann ich mir die Japan-Reise mit meinen aktuellen Ersparnissen leisten?"
         self.assertEqual(purchase.product_from_question(q), "Japan-Reise")
