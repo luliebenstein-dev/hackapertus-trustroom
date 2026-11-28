@@ -905,26 +905,37 @@ textarea.bd-input:focus { border-color: var(--primary); }
   .bd-mem { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { .bd-tiles i, .bd-steps li.now .bd-step-dot { animation: none; } }
-/* above the built room */
-.bd-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 20px; align-items: start; background: linear-gradient(180deg, #f3f8f5, var(--surface));
-  border: 1px solid #d3e3dc; border-radius: 16px; padding: 16px 20px; }
+/* above the built room: one slim line, the details on request */
+.bd-bar { background: linear-gradient(180deg, #f3f8f5, var(--surface)); border: 1px solid #d3e3dc; border-radius: 14px; padding: 9px 12px 9px 16px; }
 .bd-bar.rules { background: var(--surface); border-color: var(--border); }
-.bd-bar-kicker { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; color: var(--primary); }
+.bd-bar-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.bd-bar-kicker { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--primary); }
 .bd-bar.rules .bd-bar-kicker { color: #9a6a24; }
-.bd-bar-text { margin: 6px 0 0; font-size: 14.5px; line-height: 1.5; max-width: 760px; }
+.bd-bar-intro { flex: 1; min-width: 0; font-size: 14px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-bar-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.bd-bar-why { font-size: 13px; margin-right: 4px; }
+.bd-bar-details { display: none; padding: 8px 0 2px; margin-top: 8px; border-top: 1px solid #e1ebe6; }
+.bd-bar.open .bd-bar-details { display: block; }
+.bd-bar-text { margin: 0; font-size: 14px; line-height: 1.5; max-width: 820px; }
 .bd-bar-np { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
 .bd-bar-how { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
-.bd-bar-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
-.bd-bar-intro { grid-column: 1 / -1; margin: 8px 0 0; padding-top: 10px; border-top: 1px solid #e1ebe6; font-family: var(--font-display); font-size: 19px; color: var(--text); }
 .bd-offer { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px dashed #c9d6d0; border-radius: 12px; font-size: 13.5px; color: var(--ink-2); }
 .bd-offer .btn { margin-left: auto; }
+@media (max-width: 760px) {
+  .bd-bar-row { flex-wrap: wrap; }
+  .bd-bar-intro { flex-basis: 100%; order: 3; white-space: normal; }
+}
 /* Apertus' reason, on each block it placed */
 .built-block { position: relative; }
 .built-why { display: inline-flex; align-items: center; gap: 5px; margin: 10px 0 0; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; color: var(--primary);
   background: var(--primary-soft); width: max-content; max-width: 100%; }
 .az-stats.built-block { padding-bottom: 10px; }
 .az-stats.built-block .built-why { grid-column: 1 / -1; margin: 4px 12px 0; }
-@media (max-width: 900px) {
-  .bd-bar { grid-template-columns: minmax(0, 1fr); }
-  .bd-bar-actions { justify-content: flex-start; }
-}
+
+/* Inside the e-banking (iframe): no second title row; the tools sit in the tab row */
+.room.embedded { padding-top: 6px; }
+.nav-divider { width: 1px; align-self: stretch; margin: 8px 4px; background: var(--border); }
+.nav-tab.nav-util { color: var(--muted); }
+.nav-tab.nav-util:hover { color: var(--text); }
+.nav-tab.nav-util.on-util { color: var(--primary); }
+.room-nav.calm-nav { justify-content: flex-end; }

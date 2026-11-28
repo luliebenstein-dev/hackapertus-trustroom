@@ -15,7 +15,7 @@ import { addWidget, connect, isEmbedded, logoutStandalone, navigate, standaloneL
 import { animateIn, countUp, nameMorphs, transition } from "./motion.js";
 import { analystSections, renderAnalyst } from "./analyst.js";
 import { homeSections, isHomeowner, renderBuiltTab, renderHome } from "./homeowner.js";
-import { builderToast, builtBar, offerBar, renderBuilder, restartSurvey, startBuilding, stopBuilding } from "./builder.js";
+import { builderToast, builtBar, offerBar, openBarOnce, renderBuilder, restartSurvey, startBuilding, stopBuilding } from "./builder.js";
 import { renderDocuments } from "./documents.js";
 import { renderMemory } from "./memory.js";
 import { renderPay, resetPay } from "./pay.js";
@@ -197,7 +197,8 @@ function render() {
 function renderNow() {
   const f = room.facts;
   const layout = standard ? room.standard_layout : room.layout;
-  document.body.dataset.mode = tab === "room" ? (calm ? "calm" : layout.mode) : tab;
+  // Apertus' room has its own width and density (the survey asked how much to show), whatever the view's mode
+  document.body.dataset.mode = tab === "room" ? (calm ? "calm" : apertusHome() ? "built" : layout.mode) : tab;
   document.body.classList.toggle("calm", calm);
   document.body.classList.toggle("large-text", Boolean(room.profile.ui?.large_text));
 
@@ -215,6 +216,14 @@ function renderNow() {
         () => { standard = !standard; tab = "room"; settingsOpen = false; section = "overview"; render(); window.scrollTo(0, 0); },
         { "aria-pressed": standard ? "true" : "false", title: standard ? "Back to my personal view" : "Show the standard view (the same for every customer)" }) : null,
       tool("icon-only", null, "gear", toggleSettings, { title: "Personalise", "aria-label": "Personalise" })));
+  // Inside the e-banking the page already says "TrustRoom": no second title row; the three tools join the tab row.
+  const navTools = isEmbedded ? [
+    h("span", { class: "nav-divider", "aria-hidden": "true" }),
+    navTool(calm ? "Leave calm view" : "Calm view", "heart", () => setCalm(!calm), calm),
+    !calm ? navTool(standard ? "My view" : "Standard view", standard ? "user" : "grid",
+      () => { standard = !standard; tab = "room"; settingsOpen = false; section = "overview"; render(); window.scrollTo(0, 0); }, standard) : null,
+    navTool("Personalise", "gear", toggleSettings, settingsOpen, true),
+  ] : null;
 
   let content;
   if (tab === "room" && calm) {
@@ -257,7 +266,7 @@ function renderNow() {
     content = [h("div", { class: "view-pay", "data-vt": "view" }, payEl)];
   } else if (tab === "memory") {
     content = [h("div", { class: "view-memory", "data-vt": "view" }, renderDocuments(), renderMemory({ nav: navigate, llm: room.llm }))];
-  } else if (!standard && layout.mode === "simple") {
+  } else if (!standard && layout.mode === "simple" && !apertusHome()) {
     const extra = layout.modules.filter((m) => !SIMPLE_BUILT_IN.has(m.id));
     content = [
       h("div", { id: "suggestions" }, renderSuggestions(layout.suggestions)),
@@ -276,7 +285,8 @@ function renderNow() {
     ` Calculated from your ${f.booking_count.toLocaleString("de-CH")} bookings and accounts, as of ${f.today}. Your TrustRoom profile stays inside the bank.`,
     !isEmbedded ? h("button", { class: "link", onclick: logoutStandalone }, " Switch customer") : null);
 
-  root.replaceChildren(h("div", { class: `room room-${tab}` }, header, calm && tab === "room" ? null : renderNav(layout), ...content.filter(Boolean), feedbackBar, foot),
+  const nav = calm && tab === "room" ? (isEmbedded ? h("nav", { class: "room-nav calm-nav" }, h("div", { class: "nav-group nav-tools" }, navTools)) : null) : renderNav(layout, navTools);
+  root.replaceChildren(h("div", { class: `room room-${tab}${isEmbedded ? " embedded" : ""}` }, isEmbedded ? null : header, nav, ...content.filter(Boolean), feedbackBar, foot),
     settingsOpen ? renderSettings() : "");
   fitNav(root.querySelector(".room-nav"));
   if (tab === "room" && !standard) observe([...root.querySelectorAll(".room [data-module]")]);
@@ -302,9 +312,16 @@ function fitNav(nav) {
 const SECTION_ICON = { overview: "home", today: "sun", spending: "receipt", wealth: "trend", month: "calendar", pension: "shield" };
 
 /** One navigation row: the sections of the room on the left, the two tools (Chat, Memory) on the right. */
-function renderNav(layout) {
+/** A tool in the tab row (embedded): like a tab, but it toggles something instead of opening a page. */
+function navTool(label, ic, onclick, on = false, iconOnly = false) {
+  return h("button", { class: `nav-tab nav-util${on ? " on-util" : ""}${iconOnly ? " icon-only" : ""}`, type: "button", onclick,
+    "aria-pressed": on ? "true" : "false", "aria-label": label, title: label },
+    iconEl(ic, 15), iconOnly ? null : h("span", { class: "nav-label" }, label));
+}
+
+function renderNav(layout, tools = null) {
   const personal = !standard;
-  const simple = !standard && layout.mode === "simple";
+  const simple = !standard && layout.mode === "simple" && !apertusHome();
   const analyst = personal && layout.mode === "detailed";  // the analyst's desks (analyst.js)
   const home = personal && !simple && isHomeowner(room.facts);  // the homeowner's desks (homeowner.js)
   const sections = simple ? [{ id: "overview", label: "Today" }] : home ? homeNav() : analyst ? analystSections(room.facts)
@@ -323,7 +340,8 @@ function renderNav(layout) {
     h("div", { class: "nav-group nav-tools" },
       item("Chat", tab === "chat", () => { if (tab !== "chat") { tab = "chat"; settingsOpen = false; render(); } }, iconEl("chat", 15)),
       item("Pay", tab === "pay", () => { if (tab !== "pay") { tab = "pay"; settingsOpen = false; render(); } }, iconEl("send", 15)),
-      item("Memory", tab === "memory", () => { if (tab !== "memory") { tab = "memory"; settingsOpen = false; render(); } }, iconEl("memory", 15))));
+      item("Memory", tab === "memory", () => { if (tab !== "memory") { tab = "memory"; settingsOpen = false; render(); } }, iconEl("memory", 15)),
+      tools));
 }
 
 function sectionedRoom(layout) {
@@ -396,6 +414,14 @@ function sectionedRoom(layout) {
 
 // --- Apertus builds the homeowner's room ---------------------------------------------------------------------------
 
+/** The homeowner's room is Apertus' (built, or the survey to build it): it wins over the simple page, which would
+ *  otherwise replace it when the view drifts to "simpler" (the survey already asked how much they want to see). */
+function apertusHome() {
+  if (standard || !isHomeowner(room.facts)) return false;
+  const built = room.profile.built_room || {};
+  return Boolean(built.plan || !built.skipped);
+}
+
 /** The tabs of the homeowner's room: Apertus' tabs once built, the survey before, the ready-made desks if skipped. */
 function homeNav() {
   const built = room.profile.built_room || {};
@@ -418,6 +444,7 @@ async function buildRoom(answers) {
     stopBuilding();
     room = { ...room, ...r, facts: r.facts || room.facts };
     section = "t0";
+    openBarOnce();
     render();
     builderToast(room.profile.built_room);
   } catch (error) {

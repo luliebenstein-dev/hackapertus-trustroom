@@ -198,7 +198,12 @@ function building() {
 
 // --- above the built room -------------------------------------------------------------------------------------------
 
-/** Who built the room, from what, and the way back to the survey. built: profile.built_room. tab: the tab shown. */
+let barOpen = false;
+/** Right after a build the bar opens once, so Apertus' reasons are seen; later it stays a slim line. */
+export const openBarOnce = () => { barOpen = true; };
+
+/** Who built the room, from what, and the way back to the survey: one slim line, the details on request.
+ *  built: profile.built_room. tab: the tab shown (its intro is the line's text). */
 export function builtBar(built, tab, { onChange, onRebuild }) {
   const apertus = built.source === "apertus";
   const how = [
@@ -206,17 +211,27 @@ export function builtBar(built, tab, { onChange, onRebuild }) {
     built.memory ? `Read your ${built.memory.name.endsWith("files") ? "memory files" : "Claude memory"} (${built.memory.entries} entries)` : null,
     built.rounds > 1 ? (built.fixed?.length ? `${built.fixed.length} thing${built.fixed.length > 1 ? "s" : ""} the bank's checks corrected` : "Apertus corrected its plan once after the bank's checks") : null,
   ].filter(Boolean).join(" · ");
-  return h("section", { class: `bd-bar${apertus ? "" : " rules"}`, "data-vt": "bd-bar" },
-    h("div", { class: "bd-bar-main" },
-      h("div", { class: "bd-bar-kicker" }, iconEl("sparkle", 13), apertus ? "Your TrustRoom, built by Apertus from your answers" : "Apertus was not reachable: built from your answers by rules"),
-      h("p", { class: "bd-bar-text" }, built.plan.summary || "Arranged from your answers."),
-      built.plan.not_possible?.length ? h("p", { class: "bd-bar-np" }, "Not possible yet: ",
-        built.plan.not_possible.map((x, i) => [i ? " · " : "", h("span", { title: `You wrote: “${x.asked}”` }, x.what)])) : null,
-      h("p", { class: "bd-bar-how" }, how)),
-    h("div", { class: "bd-bar-actions" },
-      h("button", { class: "btn btn-ghost btn-small", type: "button", onclick: onChange }, iconEl("edit", 14), "Change my answers"),
-      h("button", { class: "btn btn-ghost btn-small", type: "button", onclick: onRebuild, title: "Same answers, built again" }, iconEl("sparkle", 14), apertus ? "Build again" : "Try Apertus again")),
-    tab?.intro ? h("p", { class: "bd-bar-intro" }, tab.intro) : null);
+  const details = h("div", { class: "bd-bar-details" },
+    h("p", { class: "bd-bar-text" }, built.plan.summary || "Arranged from your answers."),
+    built.plan.not_possible?.length ? h("p", { class: "bd-bar-np" }, "Not possible yet: ",
+      built.plan.not_possible.map((x, i) => [i ? " · " : "", h("span", { title: `You wrote: “${x.asked}”` }, x.what)])) : null,
+    h("p", { class: "bd-bar-how" }, how));
+  const bar = h("section", { class: `bd-bar${apertus ? "" : " rules"}${barOpen ? " open" : ""}`, "data-vt": "bd-bar" },
+    h("div", { class: "bd-bar-row" },
+      h("span", { class: "bd-bar-kicker" }, iconEl("sparkle", 13), apertus ? "Built by Apertus" : "Built by rules"),
+      h("span", { class: "bd-bar-intro" }, tab?.intro || "Arranged from your answers."),
+      h("span", { class: "bd-bar-actions" },
+        h("button", { class: "link bd-bar-why", type: "button", "aria-expanded": barOpen ? "true" : "false", onclick: (e) => {
+          barOpen = !barOpen;
+          bar.classList.toggle("open", barOpen);
+          e.currentTarget.setAttribute("aria-expanded", barOpen ? "true" : "false");
+          e.currentTarget.textContent = barOpen ? "Hide" : "Why this room?";
+        } }, barOpen ? "Hide" : "Why this room?"),
+        h("button", { class: "btn btn-ghost btn-small", type: "button", onclick: onChange }, iconEl("edit", 13), "Change answers"),
+        h("button", { class: "btn btn-ghost btn-small", type: "button", onclick: onRebuild, title: "Same answers, built again" }, iconEl("sparkle", 13), apertus ? "Build again" : "Try Apertus"))),
+    details);
+  barOpen = false;  // open only once
+  return bar;
 }
 
 /** For the ready-made desks: a quiet line offering the survey. */
