@@ -14,7 +14,8 @@ import { closeComposition, composeAttr, composeTarget, initComposer, openComposi
 import { addWidget, connect, isEmbedded, logoutStandalone, navigate, standaloneLogin } from "./host.js";
 import { animateIn, countUp, nameMorphs, transition } from "./motion.js";
 import { analystSections, renderAnalyst } from "./analyst.js";
-import { homeSections, isHomeowner, renderHome } from "./homeowner.js";
+import { homeSections, isHomeowner, renderBuiltTab, renderHome } from "./homeowner.js";
+import { builderToast, builtBar, offerBar, renderBuilder, restartSurvey, startBuilding, stopBuilding } from "./builder.js";
 import { renderDocuments } from "./documents.js";
 import { renderMemory } from "./memory.js";
 import { renderPay, resetPay } from "./pay.js";
@@ -268,7 +269,8 @@ function renderNow() {
     content = sectionedRoom(layout);
   }
 
-  const feedbackBar = tab === "room" && !standard ? renderFeedback() : null;
+  const surveying = tab === "room" && section === "build";  // the survey or the wait: nothing to rate yet
+  const feedbackBar = tab === "room" && !standard && !surveying ? renderFeedback() : null;
   const foot = tab !== "room" ? null : h("footer", { class: "room-foot muted small" },
     iconEl("shield", 14),
     ` Calculated from your ${f.booking_count.toLocaleString("de-CH")} bookings and accounts, as of ${f.today}. Your TrustRoom profile stays inside the bank.`,
@@ -305,7 +307,7 @@ function renderNav(layout) {
   const simple = !standard && layout.mode === "simple";
   const analyst = personal && layout.mode === "detailed";  // the analyst's desks (analyst.js)
   const home = personal && !simple && isHomeowner(room.facts);  // the homeowner's desks (homeowner.js)
-  const sections = simple ? [{ id: "overview", label: "Today" }] : home ? homeSections() : analyst ? analystSections(room.facts)
+  const sections = simple ? [{ id: "overview", label: "Today" }] : home ? homeNav() : analyst ? analystSections(room.facts)
     : (layout.sections?.length ? layout.sections : [{ id: "overview", label: "Overview" }]);
   const item = (label, on, onclick, lead) => h("button", { class: `nav-tab ${on ? "on" : ""}`, type: "button", "aria-current": on ? "page" : null,
     "aria-label": label, title: label, onclick }, lead, h("span", { class: "nav-label" }, label),
@@ -335,8 +337,33 @@ function sectionedRoom(layout) {
     rerender: () => render(),
   };
   if (personal && isHomeowner(room.facts)) {
+    const built = room.profile.built_room || {};
+    // Not built yet: the survey, and Apertus builds the room from it (builder.js, app/builder.py)
+    if (!built.plan && !built.skipped) {
+      section = "build";
+      return [
+        room.facts.status === "urgent" ? h("div", { "data-module": "status", "data-vt": "status" }, status) : null,  // the bank never hides what is urgent
+        ...renderBuilder({ firstName: room.facts.customer.first_name, rerender: () => render(), build: buildRoom, skip: skipBuilder }),
+      ];
+    }
+    if (built.plan) {
+      const tabs = built.plan.tabs;
+      let i = tabs.findIndex((t, k) => `t${k}` === section);
+      if (i < 0) { i = 0; section = "t0"; }
+      const builtCtx = { ...deskCtx,
+        hasBlock: (id) => tabs.some((t) => t.blocks.some((b) => b.id === id)),
+        // "open the tab that has this block": a click in one block can lead to another (a month in the chart → the month taken apart)
+        goBlock: (id) => { const k = tabs.findIndex((t) => t.blocks.some((b) => b.id === id)); if (k < 0) return false; section = `t${k}`; render(); window.scrollTo(0, 0); return true; } };
+      return [
+        builtBar(built, tabs[i], { onChange: () => restartBuilder(built.answers), onRebuild: () => buildRoom(built.answers) }),
+        // no "shall I hide …" suggestions here: the customer just chose this room; changes go through their answers
+        h("div", { "data-module": "status", "data-vt": "status" }, status),
+        ...renderBuiltTab(tabs[i], builtCtx),
+      ];
+    }
     if (!homeSections().some((s) => s.id === section)) section = "overview";
     return [
+      offerBar(() => restartBuilder(built.answers)),
       h("div", { id: "suggestions" }, renderSuggestions(layout.suggestions)),
       h("div", { "data-module": "status", "data-vt": "status" }, status),
       ...renderHome(section, deskCtx),
@@ -365,6 +392,57 @@ function sectionedRoom(layout) {
     h("main", { class: `grid12 mode-${layout.mode}` }, pack(mods).map((m) => card(m, { personal }))),
     section === "overview" && personal ? renderMore(layout) : null,
   ];
+}
+
+// --- Apertus builds the homeowner's room ---------------------------------------------------------------------------
+
+/** The tabs of the homeowner's room: Apertus' tabs once built, the survey before, the ready-made desks if skipped. */
+function homeNav() {
+  const built = room.profile.built_room || {};
+  if (built.plan) return built.plan.tabs.map((t, k) => ({ id: `t${k}`, label: t.label, icon: t.icon }));
+  if (!built.skipped) return [{ id: "build", label: "Build my room", icon: "sparkle" }];
+  return homeSections();
+}
+
+let buildingNow = false;
+async function buildRoom(answers) {
+  if (buildingNow) return;
+  buildingNow = true;
+  startBuilding();
+  tab = "room";
+  room = { ...room, profile: { ...room.profile, built_room: { answers } } };  // the wait is shown in the room's place
+  render();
+  window.scrollTo(0, 0);
+  try {
+    const r = await api.builder.build(answers);
+    stopBuilding();
+    room = { ...room, ...r, facts: r.facts || room.facts };
+    section = "t0";
+    render();
+    builderToast(room.profile.built_room);
+  } catch (error) {
+    stopBuilding();
+    toast(`The room could not be built: ${error.message}`);
+    render();
+  } finally {
+    buildingNow = false;
+  }
+}
+
+async function restartBuilder(lastAnswers) {
+  restartSurvey(lastAnswers);
+  const r = await api.builder.restart();
+  room = { ...room, ...r, facts: r.facts || room.facts };
+  section = "build";
+  render();
+  window.scrollTo(0, 0);
+}
+
+async function skipBuilder() {
+  const r = await api.builder.skip();
+  room = { ...room, ...r, facts: r.facts || room.facts };
+  section = "overview";
+  render();
 }
 
 function card(m, { personal }) {
