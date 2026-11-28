@@ -91,6 +91,34 @@ The chat tab (`app/chat.py`, `web/js/chat.js`) answers questions about the custo
   marked as unverified when there is no exact answer).
 - Every reply shows where it came from ("Calculated from your data" / "Apertus · figures checked").
 
+### The reference questions, and how each is answered
+
+Each reference question of the challenge has its own exact path (in `main.chat_endpoint`, in this order); Apertus is
+only asked when none fits. Every figure comes from the bank's data or a document's own line, computed by the code.
+
+| Question | Answered by | What the customer gets |
+|---|---|---|
+| Can you create a widget listing payments due in the next 30 days? | `app/widgets.py` | A preview of the widget and "Add to my dashboard" (pins it with their own token); "nur die nächsten 14 Tage" refines it. Never a transfer: a list, a period or a widget is not a payment (`transfers.is_request`). |
+| Can I afford the Japan trip with my current savings? | `app/afford.py` | Matched with their savings goal "Japanreise 2027: CHF 12'000" and its account; with the travel offer uploaded, its total plus what it lists as not included. Nothing is searched. |
+| How much did I spend at online shops last month? | `app/cards.py` | The card's online purchases from shops (CHF 1'081 for Lukas in October), refunds included; subscriptions and tickets named but not counted. |
+| Can you show me my monthly spending over the last 6 months as a chart? | `app/chartreply.py` | A bar chart in the chat, pinnable as a widget. |
+| Did I pay my rent in each of the last 3 months? | `app/rent.py` | Checked month by month in the bookings ("Miete November" …), each payment linked. |
+| Does the salary on this payslip match what I received on my account? | `app/documents.py` | The payslip's net pay (read from its table) against the salary booking, to the centime. |
+| How much mortgage interest did we pay in 2025, and when does my next tranche mature? | `chat.exact_answer` | What was paid in 2025 (CHF 8'673.38 for Marco, the same as his Zinsausweis) and the next tranche. |
+
+### Documents (`app/documents.py`, paper clip in the chat)
+
+The customer uploads a PDF or photo in the chat (or drops it on the chat). The file goes to the bank's own document
+storage (mock banking API) and to ti&m's offline OCR service (Docling + Tesseract, its own container): nothing leaves
+the bank. The code recognises the kind (payslip, travel offer, mortgage renewal offer, interest statement, pension
+certificate, rental contract, policy, payment reminder, instalment contract) and reads the key figures from the
+document's tables. Questions about it: the payslip check and the offer's price are computed by the code; anything else
+is answered by Apertus, whose own words may not contain a figure from the document: the figures are shown as the
+document's own lines, quoted (live, a bank placeholder had turned "CHF 85 per person and day" into "CHF 932"). A
+mortgage renewal offer fills the mortgage desk's offer comparison with the bank's rates. The Memory tab lists the
+documents; deleting one removes it here and in the bank's storage. Start the OCR once: `docker compose up -d ocr`
+in `starter/` (the image is about 4 GB).
+
 ## Memory
 
 The Memory tab (`app/memory.py`, `web/js/memory.js`) shows everything the TrustRoom remembers about the customer,
@@ -141,8 +169,10 @@ Apertus alone failed at this: the snippets of the top results hold no price, so 
 customer's own (the Tesla goal as the Panamera's "list price"). Now the bank does every step with a figure
 (`app/purchase.py`, card in `web/js/purchase.js`):
 
+- **Only with the customer's yes:** without a price, the chat asks for it and offers to look it up, showing the five
+  searches that would go out; only after "Yes, search" do they leave the bank.
 - **Apertus only writes the query** and fixes typos ("orsche panamera" → "Porsche Panamera"); the code removes
-  everything personal, so only "Porsche Panamera Preis Schweiz" leaves the bank.
+  everything personal, so only "Porsche Panamera Preis Schweiz" (and four variants) leaves the bank.
 - **Prices from all results of five targeted searches**, read by rules: only results about the product (and its model
   number), no leasing rates, discounts or trade-in credits; new (the maker's configurator first), shop and used prices
   told apart. Each price is shown as the quoted sentence with its source.
@@ -193,12 +223,14 @@ Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`,
   into up to two correction rounds that name the problem and, for named months, the right placeholders. What still
   fails is left out sentence by sentence; if the key itself fails, the chat says it can't answer reliably. The fixed
   spending answer (last month) is only used when the question is about last month.
-- **General knowledge from the web (`app/websearch.py`):** for general questions (pillar 3a limit, how leasing or premium
-  reductions work, SNB rate) Apertus writes a short search query; the code removes every amount, number (except years),
-  IBAN, e-mail and every name from the customer's data (their name, children, personal account names, payees, employer,
-  payers) before the bank's own search service (SearXNG, self-hosted, in `docker-compose.yml`, no public port) asks the
-  search engines. The customer sees the exact query and the sources under the answer and can switch web search off in
-  the settings. Apertus never restates a figure from the web: it answers in its own words and picks the source
+- **General knowledge from the web, only with the customer's yes (`app/websearch.py`, `websearch.step`):** the rules
+  say data never leaves the bank, and even a search query tells what someone plans. So nothing is searched by itself.
+  For a general question (pillar 3a limit, a price) Apertus, inside the bank, writes a short query; the code removes
+  every amount, number (except years), IBAN, e-mail and every name from the customer's data. The chat then asks "Look
+  this up on the internet?" and shows exactly the words (or, for a price, the searches) that would leave the bank.
+  Only after "Yes, search" does the bank's own search service (SearXNG, self-hosted, no public port) search for exactly
+  those words, cleaned once more; "No" sends nothing. `websearch.step` is the only place that sends anything to the
+  web; the settings can switch the offer off entirely, and without `SEARCH_URL` there is no web at all. Apertus never restates a figure from the web: it answers in its own words and picks the source
   sentences that back it up (ids like "1.2"); the customer sees those sentences word for word with their source
   (live, free summaries had combined correct figures into wrong statements). Web facts are never applied to the
   customer's own accounts. Results are cached on disk for a day; `scripts/warm_search.py` asks the demo questions
@@ -226,8 +258,9 @@ Direct links for demos: `?demo=jana&section=goal`, `?demo=lukas&section=wealth`,
 ## Run
 
 - Once, for the self-hosted web search: `echo "SEARXNG_SECRET=$(openssl rand -hex 24)" > src/.env` (git-ignored).
-
-- Demo profiles for Daniela, Lukas and Jana (Tesla Model Y): `python3 src/trustroom/scripts/demo_personas.py` (starts the three over).
+- For documents in the chat: `docker compose up -d ocr` in `starter/` (ti&m's offline OCR, about 4 GB, once).
+- Before a demo: `python3 src/trustroom/scripts/demo_personas.py` sets up Daniela, Lukas, Jana and Marco fresh and
+  removes earlier tries (uploaded documents, widgets the TrustRoom pinned).
 
 ```bash
 # 1. The starter stack, with the e-banking pointing at us (from starter/)

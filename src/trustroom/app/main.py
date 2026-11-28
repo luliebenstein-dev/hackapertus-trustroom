@@ -20,12 +20,13 @@ import time
 from datetime import date
 from pathlib import Path
 
-from fastapi import FastAPI, Header, HTTPException
+import httpx
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, amounts, bank, basics_de, chat, goalchat, llm, memory, profile as profiles, purchase, spending, transfers, websearch
+from . import adapt, afford, amounts, bank, basics_de, cards, chartreply, chat, documents, goalchat, llm, memory, profile as profiles, purchase, rent, spending, transfers, websearch, widgets
 from . import compose as composer
 from .insights import _fmt_chf as _chf, build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
@@ -83,7 +84,9 @@ def _response(profile: dict, facts: dict, include_facts: bool = True) -> dict:
     standard = build_layout(profiles.new_profile(profile["customer_id"]) | profiles.STANDARD, {**facts, "dream": None})
     out = {"profile": profiles.public(profile), "layout": adapt.room_layout(profile, facts), "standard_layout": standard,
            "suggested": profiles.suggested_from_data(facts), "chat_suggestions": chat.suggestions(facts, profile),
-           "llm": llm.ENABLED}
+           "llm": llm.ENABLED,
+           # Uploaded documents (no text, only what they are and their key figures, e.g. a renewal offer's rates)
+           "documents": [documents.public(d, facts["customer"].get("language", "de") == "de") for d in documents.all_of(facts["customer"]["id"])]}
     if include_facts:
         out["facts"] = facts
     return out
@@ -330,6 +333,52 @@ async def compose_endpoint(body: Compose, authorization: str | None = Header(Non
 class Chat(BaseModel):
     messages: list[dict]
     calm: bool = False  # the customer pressed the calm button: gentler, shorter answers
+    web_query: str | None = None       # the search words the customer allowed under the previous answer (nothing else is sent)
+    last_widget: dict | None = None    # the widget shown just before: "nur die nächsten 14 Tage" refines it
+    document_ids: list[str] = []       # documents the customer attached in this conversation
+
+
+# --- Documents: uploaded in the chat, stored at the bank, read by the bank's OCR (app/documents.py) ----------------
+
+@app.post("/api/documents")
+async def upload_document(request: Request, authorization: str | None = Header(None),
+                          x_filename: str | None = Header(None)) -> dict:
+    """The raw file in the body, its name in X-Filename. Stored in the bank's document storage, read by the bank's OCR."""
+    token = _token(authorization)
+    facts = await _facts(token)
+    data = await request.body()
+    from urllib.parse import unquote
+    name = unquote(x_filename or "document.pdf")
+    try:
+        doc = await documents.upload(token, facts["customer"]["id"], name, data)
+    except documents.UploadError as error:
+        raise HTTPException(422, str(error)) from error
+    de = facts["customer"].get("language", "de") == "de"
+    print(f"document read: {doc['kind']} ({len(doc['markdown'])} chars) for {facts['customer']['id']}", flush=True)
+    return {"document": documents.public(doc, de), "intro": documents.intro(doc, de)}
+
+
+@app.get("/api/documents")
+async def list_documents(authorization: str | None = Header(None)) -> dict:
+    facts = await _facts(_token(authorization))
+    de = facts["customer"].get("language", "de") == "de"
+    return {"items": [documents.public(d, de) for d in documents.all_of(facts["customer"]["id"])]}
+
+
+@app.delete("/api/documents/{doc_id}")
+async def delete_document(doc_id: str, authorization: str | None = Header(None)) -> dict:
+    token = _token(authorization)
+    facts = await _facts(token)
+    doc = documents.delete(facts["customer"]["id"], doc_id)
+    if not doc:
+        raise HTTPException(404, "No such document")
+    if doc.get("bank_id"):  # also from the bank's storage
+        try:
+            async with httpx.AsyncClient(timeout=15) as http:
+                await http.delete(f"{bank.BANKING_API_URL}/documents/{doc['bank_id']}", headers={"Authorization": f"Bearer {token}"})
+        except httpx.HTTPError as error:
+            print(f"bank document delete failed: {error}", flush=True)
+    return {"deleted": doc_id}
 
 
 @app.post("/api/chat")
@@ -339,56 +388,89 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
     if not body.messages:
         raise HTTPException(422, "No message")
     question = next((m.get("content") for m in reversed(body.messages) if m.get("role") == "user"), "") or ""
+    q, de = str(question)[:600], _german(str(question))
+    approved = " ".join(str(body.web_query).split())[:200] if body.web_query else None
+    offer_web = websearch.ENABLED and profile.get("ui", {}).get("web_search", True)
     await _load_rates(token)  # "eine zwanzigtausend Euro Kreuzfahrt": converted at the bank's own rate
     # The price for a goal we asked about ("Für «X» habe ich keinen Preis gefunden. Nenn mir den Preis …"): "CHF 5'000"
-    if goalchat.pending_price(str(question)[:200], profile):
-        result = await goalchat.complete(str(question)[:200], facts, profile, _account_ids(facts))
+    if goalchat.pending_price(q[:200], profile) and not approved:
+        result = await goalchat.complete(q[:200], facts, profile, _account_ids(facts))
         profiles.save(profile)
         return result
-    if goalchat.wants_change(str(question)[:600]):  # "Ändere mein Ziel auf …", "Neues Ziel: …": the goal changes at once
-        result = await goalchat.change(str(question)[:600], facts, profile, _account_ids(facts))
+    # Questions about a document the customer attached ("Stimmt der Lohn mit dem Konto überein?"): read inside the bank.
+    docs = [d for d in documents.attached(facts["customer"]["id"], body.document_ids) if documents.about(q, d)]
+    if docs:
+        about_doc = await documents.answer(q, docs, facts, de)
+        if about_doc:
+            return about_doc
+    # "Erstelle mir ein Widget mit allen Zahlungen der nächsten 30 Tage": a preview, pinned only on a click.
+    if widgets.is_request(q, body.last_widget):
+        return widgets.answer(q, facts, de, body.last_widget)
+    if goalchat.wants_change(q):  # "Ändere mein Ziel auf …", "Neues Ziel: …": the goal changes at once
+        result = await goalchat.change(q, facts, profile, _account_ids(facts))
         if result.get("room_changed") or result.get("profile_changed"):
             profiles.save(profile)
         return result
-    if transfers.is_request(str(question)[:600]):  # "Überweise 50 an …": a card to check and confirm, nothing is sent
-        return await transfers.from_chat(str(question)[:600], facts, token)
+    if transfers.is_request(q):  # "Überweise 50 an …": a card to check and confirm, nothing is sent
+        return await transfers.from_chat(q, facts, token)
+    # "Kann ich mir die Japan-Reise mit meinen Ersparnissen leisten?": a goal they are already saving for, answered from
+    # their own goals and accounts (and an uploaded offer for it), never from the web.
+    if afford.wanted(q, facts):
+        result = afford.answer(q, facts, de, documents.offer_for(facts["customer"]["id"], afford.find_goal(q, facts)))
+        if result:
+            return result
+    # "How much did I spend at online shops last month?": the card's online purchases, read from the bank, summed exactly.
+    if cards.wanted(q):
+        result = await cards.answer(token, q, facts, de)
+        if result:
+            return result
+    # "Did I pay my rent in each of the last 3 months?": checked month by month in the bookings.
+    if rent.wanted(q):
+        result = await rent.answer(token, q, facts, de)
+        if result:
+            return result
+    # "… over the last 6 months as a chart?": a chart (pinnable as a widget), not a sentence.
+    if chartreply.wanted(q):
+        result = chartreply.answer(q, facts, de)
+        if result:
+            return result
     # Everyday questions in German (Zahltag, Rechnungen, Bin ich okay?, Ziel, …): written in German by the code, instantly.
     if not body.calm:
-        basic = basics_de.answer(str(question)[:600], facts)
+        basic = basics_de.answer(q, facts)
         if basic:
             return basic
     # Spending and income ("Wie viel habe ich im Oktober für Restaurants ausgegeben?"): exact, from the bookings.
-    if spending.wanted(str(question)[:600]) and not purchase.given_price(str(question)[:600]):
-        spent = spending.answer(str(question)[:600], facts)
+    if spending.wanted(q) and not purchase.given_price(q):
+        spent = spending.answer(q, facts)
         if spent:
             spent["suggestions"] = spending_suggestions(str(question))
             return spent
-    # "Was kostet ein Porsche Panamera, kann ich ihn mir leisten, wie spare ich darauf?": prices, affordability and
-    # the plan are computed by the bank (app/purchase.py); if no price is found, the normal chat answers.
-    web_allowed = profile.get("ui", {}).get("web_search", True)
-    if not body.calm and web_allowed and purchase.wanted(str(question)[:600], facts):
+    # "Was kostet ein Porsche Panamera, kann ich ihn mir leisten?": with a price they name, the bank works it out at
+    # once; without one it asks for the price and offers a search (only after their yes, for the words shown).
+    if not body.calm and offer_web and purchase.wanted(q, facts):
         try:
-            bought = await asyncio.wait_for(purchase.answer(str(question)[:600], facts, profile), ANSWER_SECONDS)
+            bought = await asyncio.wait_for(purchase.answer(q, facts, profile, approved=approved), ANSWER_SECONDS)
         except asyncio.TimeoutError:  # too slow: ask for the price, the goal follows from it
             name = purchase.product_from_question(str(question))
-            bought = goalchat.ask_price(name, profile, (lambda d, e: d) if _german(question) else (lambda d, e: e)) if name else None
+            bought = goalchat.ask_price(name, profile, (lambda d, e: d) if de else (lambda d, e: e), searched=bool(approved)) if name else None
         if bought:
             if bought.get("profile_changed"):
                 profiles.save(profile)  # the goal waiting for its price
             return bought
-    # Everything else: Apertus, within the time budget. For a general question the bank searches in parallel
-    # (about a second); if Apertus isn't done in time, the customer gets the sources' own sentences instead.
-    quick = (asyncio.create_task(quick_web_answer(str(question)[:600], facts))
-             if web_allowed and websearch.ENABLED and websearch.worth_asking(str(question)) else None)
+    # Everything else: Apertus, within the time budget.
+    step = await websearch.step(q, facts, approved, offer_web, de)
     try:
-        result = await asyncio.wait_for(chat.answer(body.messages, facts, profile, calm=body.calm), ANSWER_SECONDS)
+        result = await asyncio.wait_for(chat.answer(body.messages, facts, profile, calm=body.calm, web_step=step), ANSWER_SECONDS)
     except asyncio.TimeoutError:
         result = {"source": "error"}
     if result.get("source") == "error":
-        fallback = await quick if quick else None
-        return fallback or no_model_answer(str(question), facts)  # never an error: the sources, or what's certain
-    if quick:
-        quick.cancel()
+        web = step.get("web")
+        fallback = web_quotes_answer(str(question), web["query"], web["results"]) if web else None
+        result = fallback or no_model_answer(str(question), facts)  # never an error: the sources, or what's certain
+    if step.get("consent") and not result.get("web"):
+        result["consent"] = step["consent"]  # "Darf ich das im Internet nachschlagen?": nothing was sent yet
+        if result.get("source") != "apertus" or not result.get("checked") or websearch.META_TALK.search(f"{result.get('key')} {result.get('text')}"):
+            result.update(websearch.ask_message(de), step=None, figures=[], note=None, source="consent", checked=True, corrected=False)
     if result.get("memories_used"):
         profiles.save(profile)  # how often each memory helped, shown in the Memory tab
     return result
@@ -417,19 +499,10 @@ _STOP = re.compile(r"\b(was|wie|wo|wann|warum|wer|welche\w*|ist|sind|der|die|das
                    r"the|a|an|i|me|my|you|can|could|please|for|of|in|to|and|or|on|with|do|does|there|much|many|viel|hoch)\b", re.I)
 
 
-async def quick_web_answer(question: str, facts: dict) -> dict | None:
-    """Without Apertus: the bank searches the question's key words (cleaned of everything personal) and shows the
-    sentences of the sources that match them best, word for word, with their source."""
+def web_quotes_answer(question: str, query: str, results: list[dict]) -> dict | None:
+    """Apertus took too long: the sentences of the sources (found with the customer's consent) that match the
+    question's key words best, word for word, with their source. No search of its own."""
     words = " ".join(_STOP.sub(" ", re.sub(r"[?!.,;:]", " ", question)).split())
-    query = websearch.sanitize(f"{words} Schweiz" if len(words.split()) < 4 else words, facts)
-    if not query:
-        return None
-    try:
-        results = await asyncio.wait_for(websearch.search(query, "de" if _german(question) else "en"), 6.0)
-    except asyncio.TimeoutError:
-        return None
-    if not results:
-        return None
     keys = {w.lower() for w in re.findall(r"[^\W\d_]{4,}|\d+", words)}
     options = list(websearch.quote_options(results).values())
     scored = sorted(options, key=lambda o: (-sum(k in o["text"].lower() for k in keys), o["n"]))

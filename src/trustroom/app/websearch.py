@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import os
+import asyncio
 import re
 import tempfile
 import time
@@ -276,10 +277,14 @@ async def search(query: str, language: str = "en") -> list[dict]:
 _DATE_PREFIX = re.compile(r"^(?:[A-Z][a-z]{2,8}\.? \d{1,2}, \d{4}|\d{1,2}\.\d{1,2}\.\d{2,4}|\d{1,2}\. [A-Za-zä]+ \d{4})\s*(?:\.\.\.|…|—|-)?\s*")
 
 
-def quote_options(results: list[dict]) -> dict[str, dict]:
+def quote_options(results: list[dict], whole: bool = False) -> dict[str, dict]:
     """Each search result split into sentences with ids ("1.1", "1.2", …): Apertus picks ids, the customer sees the
     sentences word for word. A figure from the web never passes through the model's own wording."""
     out: dict[str, dict] = {}
+    if whole:  # a document: each line (table row) is one option, short ones too ("Auszahlung: 8'742.35")
+        for r in results:
+            out[f"{r['n']}.1"] = {"id": f"{r['n']}.1", "n": r["n"], "text": r["snippet"][:300], "domain": r["domain"], "title": r["title"], "url": r["url"]}
+        return out
     for r in results:
         text = _DATE_PREFIX.sub("", r["snippet"]).strip(" .…")
         parts = [p.strip(" …") for p in re.split(r"(?<=[.!?])\s+(?=[A-ZÄÖÜ0-9«\"„])|\s*(?:\.\.\.|…)\s*", text)]
@@ -295,9 +300,12 @@ def quote_options(results: list[dict]) -> dict[str, dict]:
     return out
 
 
-def prompt_block(query: str, results: list[dict]) -> str:
-    lines = [f'Search: "{query}" (general knowledge from public websites, NOT the customer\'s data)']
-    options = quote_options(results)
+def prompt_block(query: str, results: list[dict], document: str | None = None) -> str:
+    lines = [f'Document: "{document}" (uploaded by the customer, read inside the bank)' if document else
+             f'Search: "{query}" (general knowledge from public websites, NOT the customer\'s data)']
+    options = quote_options(results, whole=bool(document))
+    if document:
+        return "\n".join(lines + [f"[{o['id']}] {o['text']}" for o in options.values()])
     for r in results:
         lines.append(f"[{r['n']}] {r['title']} ({r['domain']})")
         lines += [f"    [{o['id']}] {o['text']}" for o in options.values() if o["n"] == r["n"]]
@@ -329,9 +337,74 @@ def status_note(status: str, enabled: bool) -> str:
     if status == "off":
         return ("\n<web_status>The customer switched web search off in the settings. If they want something looked up on "
                 "the web, tell them they can switch it on in the settings (gear icon).</web_status>")
+    if status.startswith("ask:"):
+        return (f"\n<web_status>The web was NOT searched. Below your answer the customer is asked whether the bank may look "
+                f"this up; only these words would leave the bank: \"{status[4:]}\". Answer what their own data and general "
+                "knowledge give, without figures you cannot support. Never say you searched, and never say you cannot search: "
+                "they can allow it below.</web_status>")
     if status.startswith("nothing:"):
         return (f"\n<web_status>The bank searched the web for \"{status[8:]}\" and found nothing usable. Say so honestly "
                 "and answer only what their own data shows.</web_status>")
-    return ("\n<web_status>The bank searches the web for you whenever a general question needs it (prices, laws, limits, "
-            "current rates); this question did not. Never say that you cannot search the web or have no internet "
+    return ("\n<web_status>With the customer's permission the bank can look general facts up on the web (prices, laws, "
+            "limits); this question did not need it. Never say that you cannot search the web or have no internet "
             "access.</web_status>")
+
+
+# Apertus talking about its own rules instead of answering ("ich darf keine konkreten Zahlen nennen", "Platzhalter")
+META_TALK = re.compile(r"platzhalter|placeholder|darf keine|keine (?:konkreten|spezifischen|genauen|erlaubten) (?:zahlen|beträge|angaben|werte)|"
+                       r"kann (?:dir )?keine (?:konkreten|spezifischen|genauen)|(?:cannot|can't|can not|unable to) (?:give|provide|share|state)|"
+                       r"no (?:specific )?figures|keine zahlen|nicht nennen|can't answer that reliably", re.I)
+
+
+def ask_message(german: bool) -> dict:
+    """What the customer reads when a general question needs the web and they haven't allowed it yet."""
+    return ({"key": "Dafür bräuchte ich aktuelle Angaben aus dem Internet.",
+             "text": "Wenn du willst, schlage ich es nach. Unten siehst du genau, welche Wörter dafür die Bank verlassen würden; "
+                     "ohne dein Ja wird nichts gesendet."} if german else
+            {"key": "For that I'd need current facts from the internet.",
+             "text": "If you like, I'll look it up. Below you can see exactly which words would leave the bank; nothing is sent without your yes."})
+
+
+async def step(question: str, facts: dict, approved: str | None, offer: bool, german: bool) -> dict:
+    """The only place that decides whether anything goes to the web (main.py calls it before Apertus answers).
+
+    Without the customer's yes nothing is sent: a general question gets an offer ("consent") with the exact words that
+    would leave the bank; Apertus, which writes those words, runs inside the bank, and sanitize() has removed amounts,
+    names, IBANs and their own account names. With their yes (approved: the words they saw), exactly those words are
+    searched, cleaned once more; nothing else. Returns {"status", "web"?, "consent"?}."""
+    if not (ENABLED and llm.ENABLED):
+        return {"status": "not_needed"}
+    if approved:
+        query = sanitize(approved, facts, product=bool(asks_price(question, facts)))
+        if not query:
+            return {"status": "not_needed"}
+        lang = "de" if asks_price(question, facts) or german else "en"
+        try:
+            found = await asyncio.wait_for(search(query, lang), 6.0)
+        except asyncio.TimeoutError:
+            found = []
+        print(f"web search with the customer's consent: {query!r} -> {len(found)} results", flush=True)
+        return {"web": {"query": query, "results": found}, "status": "found"} if found else {"status": f"nothing:{query}"}
+    if not offer:
+        return {"status": "off" if EXPLICIT.search(question) else "not_needed"}
+    if worth_asking(question):
+        try:
+            query = await asyncio.wait_for(plan_query(question, facts), 4.0)
+        except asyncio.TimeoutError:
+            query = None
+        if query:
+            return {"status": f"ask:{query}", "consent": {"query": query, "kind": "web"}}
+    return {"status": "not_needed"}
+
+
+_QSTOP = re.compile(r"\b(was|wie|wo|wann|warum|wer|welche\w*|ist|sind|der|die|das|den|dem|des|ein\w*|ich|mir|mich|mein\w*|du|"
+                    r"kannst|bitte|und|oder|in|im|am|an|auf|für|fuer|zu|zum|zur|von|vom|mit|bei|hoch|viel|"
+                    r"what|how|much|many|is|are|the|a|an|of|in|on|for|to|my|me|i|does|do|this|that|there|it|high)\b", re.I)
+
+
+def keyword_quotes(question: str, options: list[dict], top: int = 2) -> list[dict]:
+    """Sentences from the found sources that share the most meaningful words (and numbers) with the question."""
+    words = {w.lower()[:6] for w in re.findall(r"[^\W_]{3,}", _QSTOP.sub(" ", question))}
+    scored = sorted(((sum(w in o["text"].lower() for w in words), -o["n"], o) for o in options), key=lambda x: (-x[0], -x[1]))
+    best = [o for score, _, o in scored if score >= max(2, len(words) // 2)]
+    return best[:top]

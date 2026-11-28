@@ -157,7 +157,8 @@ function moneyLeft(ctx) {
 
 function upcoming(ctx) {
   const f = ctx.facts;
-  const items = f.upcoming_30;
+  const n = ctx.days && ctx.days < 30 ? ctx.days : 30;  // a widget from the chat may ask for fewer days ("nur 14 Tage")
+  const items = n < 30 ? f.upcoming_30.filter((u) => daysUntil(u.due_date, f.today) <= n) : f.upcoming_30;
   const total = items.reduce((s, u) => s + u.amount, 0);
   const cols = [
     { label: "Due", render: (u) => h("span", { title: relDay(u.due_date, f.today) }, day(u.due_date)) },
@@ -167,14 +168,14 @@ function upcoming(ctx) {
   return {
     body: h("div", {},
       limitedTable(cols, items, 5, ctx, "upcoming"),
-      h("div", { class: "card-total" }, h("span", { class: "muted" }, "Next 30 days"), h("b", {}, chf(total)))),
+      h("div", { class: "card-total" }, h("span", { class: "muted" }, `Next ${n} days`), h("b", {}, chf(total)))),
     trace: { label: "Open payments", path: "/payments?tab=pending" },
     widget: () => ({
-      title: "Payments in the next 30 days",
+      title: `Payments in the next ${n} days`,
       custom: { format: "declarative", spec: { type: "table", currency: "CHF",
         columns: [{ key: "due_date", label: "Due", format: "date" }, { key: "payee", label: "Payee" }, { key: "amount", label: "Amount", format: "currency" }],
         rows: items.map((u) => ({ due_date: u.due_date, payee: u.payee, amount: u.amount })), footer: { payee: "Total", amount: Math.round(total * 100) / 100 } },
-      prompt: "Which payments are due in the next 30 days?", created_by: CREATED_BY },
+      prompt: `Which payments are due in the next ${n} days?`, created_by: CREATED_BY },
     }),
   };
 }

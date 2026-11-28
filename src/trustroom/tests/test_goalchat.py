@@ -88,7 +88,7 @@ class ChangeTest(unittest.TestCase):
         old = {"name": "Tesla Model Y", "kind": "car", "target": 44990, "target_date": None, "account_id": "ACC-SAV"}
         out, profile = self.run_change("Ändere mein Ziel auf ein Segelboot", old)
         self.assertEqual(profile["goal"], old)                                 # the old goal stays until there's a price
-        self.assertEqual(out["key"], "Für «Segelboot» habe ich im Netz keinen Preis gefunden.")
+        self.assertEqual(out["key"], "Wie viel kostet «Segelboot»?")  # nothing is looked up on the web without consent
         self.assertIn("Nenn mir den Preis", out["text"])
         self.assertIn("Bis dahin bleibt «Tesla Model Y» dein Ziel.", out["text"])
         for text in ["CHF 25'000", "ca. 25000", "Er kostet 25'000 Franken", "25000", "about 25,000"]:

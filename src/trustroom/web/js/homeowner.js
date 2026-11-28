@@ -144,8 +144,11 @@ function calculator(f) {
     out);
 }
 
-function offers(f) {
+function offers(f, docs = []) {
   const { t } = decision(f);
+  // A renewal offer uploaded in the chat fills the comparison with the bank's own rates (read from the document).
+  const fromDoc = [...docs].reverse().find((d) => d.kind === "mortgage_offer" && d.offers?.length);
+  if (!hs.offers && fromDoc) hs.offers = fromDoc.offers.map((o) => ({ name: o.name, rate: o.rate, fromDoc: true }));
   hs.offers ||= [{ name: "Fixed, 5 years", rate: null }, { name: "Fixed, 10 years", rate: null }, { name: "SARON", rate: null }];
   const body = h("tbody");
   const draw = () => {
@@ -173,7 +176,9 @@ function offers(f) {
   return h("div", {},
     h("table", { class: "az-table mh-offers" },
       h("thead", {}, h("tr", {}, h("th", {}, "Offer"), h("th", { class: "num" }, "Rate"), h("th", { class: "num" }, "A month"), h("th", { class: "num" }, "vs. today"))), body),
-    h("p", { class: "muted small mh-note" }, "Type in the rates from your offers; the cheapest is marked. A SARON rate moves with the market, so compare it with care."));
+    h("p", { class: "muted small mh-note" }, fromDoc
+      ? `Rates from your bank's renewal offer (${fromDoc.name}); you can change them. The cheapest is marked. A SARON rate moves with the market (here: today's SARON plus the margin), so compare it with care.`
+      : "Type in the rates from your offers, or upload the bank's renewal offer in the chat. The cheapest is marked. A SARON rate moves with the market, so compare it with care."));
 }
 
 function paydown(f) {
@@ -281,7 +286,7 @@ function mortgageDesk(ctx) {
       stat({ label: "Loan-to-value", value: `${L.loan_to_value_pct}%`, sub: `${(100 - L.loan_to_value_pct).toFixed(0)}% of the house is paid for` })),
     panel("What if the rate changes", calculator(f), { span: 7, module: "mortgage", sub: `${t.product}, ${chf(t.balance, { round: true })}: move the rate and see the cost` }),
     panel("Pay some of it down", paydown(f), { span: 5, module: "mortgage", sub: `From your savings into the ${t.product}` }),
-    panel("Compare your offers", offers(f), { span: 7, module: "mortgage", sub: "Your offers side by side, for the same amount" }),
+    panel("Compare your offers", offers(f, ctx.documents), { span: 7, module: "mortgage", sub: "Your offers side by side, for the same amount" }),
     panel("Stress test", stress(f), { span: 5, module: "mortgage", sub: `The whole ${chf(L.total, { round: true })} at other rates` }),
     panel("Your tranches over time", h("div", {}, timeline(f, ctx), tranchesTable(f, ctx)), { module: "mortgage", sub: "Click a tranche to open it in the e-banking",
       foot: L.interest_last_year_ids?.length ? h("button", { class: "trace", type: "button", onclick: () => ctx.nav(`/movements?ids=${L.interest_last_year_ids.join(",")}`) }, iconEl("list", 14), `${lastYear} interest payments`) : null }),
