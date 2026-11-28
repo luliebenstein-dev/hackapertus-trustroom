@@ -56,11 +56,12 @@ export function renderSimple(ctx) {
   const status = h("section", { class: `sp-card sp-status sev-${f.status}`, "data-module": "status" },
     h("span", { class: "sp-pill" }, st.label),
     h("h2", { class: "sp-title" }, st.title),
-    h("p", { class: "sp-sentence sv-sentence" }, ctx.narrative?.text || h("span", { class: "skeleton" }, " ")),
+    // With one urgent thing, its box says it all (and the money card the rest): no sentence repeating both.
+    lead ? null : h("p", { class: "sp-sentence sv-sentence" }, ctx.narrative?.text || h("span", { class: "skeleton" }, " ")),
     lead ? h("div", { class: "sp-lead", "data-module": "actions" },
       h("div", { class: "sp-todo-text" },
         h("button", { class: "compose-link sp-todo-title", type: "button", "data-compose": compose("actions", lead.id), title: "See how this fits together" }, lead.title),
-        h("span", { class: "sp-todo-why" }, lead.why || lead.simple)),
+        h("span", { class: "sp-todo-why" }, lead.simple || lead.why)),
       lead.action ? actionButton(lead) : null) : null);
 
   const ml = f.money_left;
@@ -96,7 +97,8 @@ export function renderSimple(ctx) {
   const todoItem = (a) => h("li", { class: `sev-${a.severity}` },
     h("div", { class: "sp-todo-text" },
       h("button", { class: "compose-link sp-todo-title", type: "button", "data-compose": compose("actions", a.id), title: "See how this fits together" }, a.title),
-      h("span", { class: "sp-todo-why" }, a.why || a.simple)),
+      // clarity first: the title and its button; the explanation only when no lead box above already speaks
+      lead ? null : h("span", { class: "sp-todo-why" }, a.simple || a.why)),
     a.action ? actionButton(a) : null);
   const todoSection = lead && !others.length ? null : h("section", { class: "sp-card sp-todo-card", "data-module": lead ? null : "actions" },
     h("h3", { class: "sp-h" }, lead ? "Also on your list" : todo.length === 0 ? "Nothing to do right now" : todo.length === 1 ? "One thing to do" : "What to do"),
@@ -124,10 +126,9 @@ export function renderSimple(ctx) {
     ? h("section", { class: "sp-help", "data-module": "support" },
         iconEl("heart", 18),
         h("div", {},
-          h("b", {}, "You don't have to do this alone. "),
-          "Free, confidential advice: ",
-          h("a", { href: "https://www.budgetberatung.ch", target: "_blank", rel: "noopener" }, "Budgetberatung Schweiz"), " and ",
-          h("a", { href: "https://www.schulden.ch", target: "_blank", rel: "noopener" }, "Schuldenberatung Schweiz"), "."))
+          "Free advice: ",
+          h("a", { href: "https://www.budgetberatung.ch", target: "_blank", rel: "noopener" }, "Budgetberatung Schweiz"), " · ",
+          h("a", { href: "https://www.schulden.ch", target: "_blank", rel: "noopener" }, "Schuldenberatung Schweiz")))
     : null;
 
   return h("div", { class: "sp simple-view" }, status, money, todoSection, week, good, help);
