@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, afford, amounts, bank, basics_de, cards, chartreply, chat, documents, forecast, goalchat, llm, memory, profile as profiles, purchase, rent, spending, todo, transfers, websearch, whytight, widgets
+from . import adapt, afford, glossary, lang, money_facts, saved, amounts, bank, basics_de, cards, chartreply, chat, documents, forecast, goalchat, llm, memory, profile as profiles, purchase, rent, spending, todo, transfers, websearch, whytight, widgets
 from . import compose as composer
 from .insights import _fmt_chf as _chf, build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
@@ -388,6 +388,11 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
     if not body.messages:
         raise HTTPException(422, "No message")
     result = await _chat_answer(body, token, profile, facts)
+    question = next((m.get("content") for m in reversed(body.messages) if m.get("role") == "user"), "") or ""
+    if _german(str(question)):  # figures carry English dates ("Wed 31 Mar 2027"): in German the Swiss way, and ss, not ß
+        for field in ("key", "text", "step"):
+            if isinstance(result.get(field), str):
+                result[field] = lang.german_dates(result[field]).replace("ß", "ss")
     # Every figure of the bank's data in the answer is marked: its meaning on hover, its bookings on a click
     # (Apertus' answers carry them already; the exact answers get them here).
     # Only for the classic exact answers (they print the same figures the slots hold), and only amounts in CHF that
@@ -449,6 +454,26 @@ async def _chat_answer(body: Chat, token: str, profile: dict, facts: dict) -> di
         result = afford.answer(q, facts, de, documents.offer_for(facts["customer"]["id"], afford.find_goal(q, facts)))
         if result:
             return result
+    # "Was ist der Unterschied zwischen SARON und Festhypothek?": fixed, checked texts of the bank, not the model's
+    if glossary.wanted(q):
+        result = glossary.answer(q, de)
+        if result:
+            return result
+    # Everyday questions Apertus can't back with figures: exact from the bank (money_facts.py)
+    if money_facts.housing_wanted(q):
+        result = money_facts.housing(q, facts, de)
+        if result:
+            return result
+    if money_facts.positions_wanted(q, facts):
+        return money_facts.positions(q, facts, de)
+    if money_facts.subs_wanted(q):
+        result = await money_facts.subscriptions(token, q, facts, de)
+        if result:
+            return result
+    if money_facts.incoming_wanted(q) and not rent.wanted(q):
+        result = await money_facts.incoming(token, q, facts, de)
+        if result:
+            return result
     # "How much did I spend at online shops last month?": the card's online purchases, read from the bank, summed exactly.
     if cards.wanted(q):
         result = await cards.answer(token, q, facts, de)
@@ -466,6 +491,11 @@ async def _chat_answer(body: Chat, token: str, profile: dict, facts: dict) -> di
     # "Warum ist es diesen Monat so knapp?": the bills until payday, a missing income, everyday costs, said exactly.
     if whytight.wanted(q, facts):
         return whytight.answer(q, facts, de)
+    # "Wie hoch war meine Sparquote letztes Jahr?", "How much did I save this year?": summed exactly from the months.
+    if saved.wanted(q, facts):
+        result = saved.answer(q, facts, de)
+        if result:
+            return result
     # "Was kann ich tun, damit es besser wird?": the open points the bank found, each with its next step.
     if todo.wanted(q, facts):
         result = todo.answer(q, facts, de)
@@ -568,7 +598,7 @@ def web_quotes_answer(question: str, query: str, results: list[dict]) -> dict | 
 
 
 def _german(text: str) -> bool:
-    return bool(re.search(r"[äöü]|\b(ich|mich|mir|mein\w*|wie|was|wann|wo|viel|habe|kann|bitte|und|ist|der|die|das)\b", text, re.I))
+    return lang.german(text)  # one detector for the whole chat (lang.py)
 
 
 def spending_suggestions(question: str) -> list[str]:

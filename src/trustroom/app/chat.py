@@ -14,7 +14,7 @@ import json
 import re
 
 from .documents import DOC_RULES
-from . import calc, llm, memory, slots as number_slots, websearch
+from . import calc, lang, llm, memory, slots as number_slots, websearch
 from .profile import tone_of
 from .insights import _fmt_chf, _fmt_day, _d
 
@@ -176,7 +176,7 @@ def exact_answer(intent: str | None, f: dict, question: str = "") -> dict:
                 "links": [{"label": "Open portfolio", "path": p["path"]}]}
     if intent == "mortgage" and f.get("loans"):
         L = f["loans"]
-        t = min(L["tranches"], key=lambda x: x["maturity_date"])  # the next one to mature
+        t = min(L["tranches"], key=lambda x: x.get("maturity_date") or "9999")  # the next one to mature (SARON may have none)
         nxt = f"The next tranche to mature: {t['product']} ({_fmt_chf(t['balance'])} at {t['rate']}%) on {_fmt_day(t['maturity_date'], today)}."
         last_year = int(f["today"][:4]) - 1
         # "How much mortgage interest did we pay in 2025?" asks for what was paid, not today's yearly rate (a reference question)
@@ -187,6 +187,12 @@ def exact_answer(intent: str | None, f: dict, question: str = "") -> dict:
                              + f" At today's rates the interest is about {_fmt_chf(L['annual_interest'])} a year."),
                     "links": ([{"label": f"{last_year} interest bookings", "path": f"/movements?ids={','.join(ids)}"}] if ids else [])
                              + [{"label": "Open mortgage", "path": t["path"]}]}
+        if re.search(r"\b(when|expire\w*|matur\w*|ends?|renew\w*|run out|runs out)\b", question, re.I):
+            months_left = (_d(t["maturity_date"]).year - today.year) * 12 + _d(t["maturity_date"]).month - today.month
+            return {"text": (f"Your next tranche to mature is {t['product']}: on {_fmt_day(t['maturity_date'], today)}, "
+                             f"in {months_left} months. It is {_fmt_chf(t['balance'])} at {t['rate']}%. "
+                             f"Your mortgage totals {_fmt_chf(L['total'])} in {len(L['tranches'])} tranches."),
+                    "links": [{"label": "Open mortgage", "path": t["path"]}]}
         return {"text": (f"Your mortgage totals {_fmt_chf(L['total'])} in {len(L['tranches'])} tranches, about "
                          f"{_fmt_chf(L['annual_interest'])} interest a year. " + nxt),
                 "links": [{"label": "Open mortgage", "path": t["path"]}]}
@@ -339,7 +345,7 @@ def _message(key: str, body: str, *, source: str, intent: str | None = None, ste
 async def _exact_reply(exact: dict, question: str, intent: str | None) -> dict:
     """Known questions: the exact answer from the data; Apertus only translates it if the customer didn't write English."""
     text, translated = exact["text"], False
-    if llm.ENABLED and NON_ENGLISH.search(question):
+    if llm.ENABLED and lang.not_english(question):
         out = await _translate(text, question)
         if out:
             text, translated = out, True
@@ -784,7 +790,8 @@ def keep_checked(msg: dict, slots: number_slots.Slots) -> tuple[dict | None, boo
         for sentence in re.split(r"(?<=[.!?])\s+", text):
             filled = number_slots.fill(sentence, slots, 2000)
             probe = {"key": sentence, "body": "", "step": None}
-            if filled is None or unit_mismatch(probe, slots) or month_mismatch(probe, slots) or NO_WEB_CLAIM.search(sentence):
+            if (filled is None or unit_mismatch(probe, slots) or month_mismatch(probe, slots) or meaning_mismatch(sentence, slots)
+                    or NO_WEB_CLAIM.search(sentence)):
                 dropped = True
                 continue
             kept.append(filled)
@@ -794,6 +801,21 @@ def keep_checked(msg: dict, slots: number_slots.Slots) -> tuple[dict | None, boo
     if not key or dropped:  # the key lost a sentence: the figure that was asked for is missing
         return None, True
     return msg | {"key": key, "body": keep(msg["body"]) or "", "step": keep(msg["step"])}, dropped
+
+
+# A sentence's own words say what its figure is: "after bills you have {x}" must be the amount after the bills, never
+# the account balance (live: "After bills you have CHF 3'075", the balance, when CHF 125 were left).
+_AFTER_BILLS = re.compile(r"\b(?:after (?:all )?(?:your |the )?(?:scheduled |planned )?bills|left until payday|"
+                          r"nach (?:den |allen )?(?:geplanten |fälligen )?rechnungen|bis zum zahltag (?:bleib|übrig))", re.I)
+
+
+def meaning_mismatch(sentence: str, slots: number_slots.Slots) -> bool:
+    if not _AFTER_BILLS.search(sentence):
+        return False
+    names = [n for n in number_slots.PLACEHOLDER.findall(sentence) if n in slots and slots[n].value.startswith("CHF")]
+    # the amounts it may name: what is left after the bills, per day, or the bills themselves
+    ok = lambda n: re.search(r"after the scheduled bills|per day|bills until payday|scheduled bills|everyday", slots[n].means, re.I)
+    return any(not ok(n) for n in names)
 
 
 def _strip_raw(msg: dict) -> dict | None:
@@ -1249,18 +1271,18 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
             parsed, slots = echo_web(parsed, web_results, slots)
         msg, dropped = keep_checked(parsed, slots)
         if msg is None and web and quotes_of(parsed):  # its own words failed the checks, its picks are real sentences
-            german = bool(NON_ENGLISH.search(question))
+            german = lang.german(question)
             return _message("Das sagen die Quellen." if german else "Here is what the sources say.", "", source="apertus", intent=intent, checked=True,
                             suggestions=suggestions(f, profile), web=_web_public(web), quotes=quotes_of(parsed))
         if msg is None and web and not web.get("document"):  # Apertus picked nothing: the sentences that match the question best
             picked = websearch.keyword_quotes(question, list(options.values()))
             if picked:
-                german = bool(NON_ENGLISH.search(question))
+                german = lang.german(question)
                 return _message("Das sagen die Quellen, wörtlich:" if german else "Here is what the sources say, word for word:", "",
                                 source="apertus", intent=intent, checked=True, suggestions=suggestions(f, profile),
                                 web=_web_public(web), quotes=picked)
         if msg is None and web:  # sources exist, but no figure could be checked: say so, point to them
-            german = bool(NON_ENGLISH.search(question))
+            german = lang.german(question)
             return _message("Ich habe Quellen gefunden, kann die Zahlen daraus aber nicht sicher genug wiedergeben." if german
                             else "I found sources, but I couldn't check the figures well enough to quote them.",
                             "Schau dir die Quellen unten an; die Bank hat für dich gesucht." if german
@@ -1268,7 +1290,7 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
                             source="apertus", intent=intent, checked=False, suggestions=suggestions(f, profile),
                             web=_web_public(web))
         if msg is None:
-            german = bool(NON_ENGLISH.search(question))
+            german = lang.german(question)
             return _message("Das kann ich dir gerade nicht sicher beantworten." if german else "I can't answer that reliably yet.",
                             "Ich konnte nicht jede Zahl meiner Antwort mit deinen Daten prüfen, und raten will ich nicht. "
                             "Frag gern etwas anders, zum Beispiel zu einem Monat oder einem Konto." if german else

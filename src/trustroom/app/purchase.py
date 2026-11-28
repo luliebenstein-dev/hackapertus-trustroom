@@ -28,7 +28,7 @@ import time
 
 import httpx
 
-from . import amounts, llm, websearch
+from . import amounts, lang, llm, websearch
 from .insights import _d, _fmt_chf, plan_goal
 
 CACHE_SECONDS = 24 * 3600
@@ -382,7 +382,7 @@ def ask_search(product: str, clean: str, profile: dict, T) -> dict:
 async def answer(question: str, facts: dict, profile: dict, approved: str | None = None) -> dict | None:
     """The whole answer, or None if the question isn't about a product (the normal chat answers then).
     approved: the search words the customer allowed (the "query" of an earlier ask_search); without them nothing is searched."""
-    de = bool(re.search(r"[äöü]|\b(ich|mir|mich|wie|was|kostet|leisten|spare\w*|und|ob|kann|einen?)\b", question, re.I))
+    de = lang.german(question)
     T = (lambda d, e: d) if de else (lambda d, e: e)
     given = given_price(question) if AFFORD.search(question) else None
     if given:
@@ -512,14 +512,17 @@ def _answer(question: str, facts: dict, profile: dict, T, de: bool, product: str
     for r in routes:
         r["when"] = _month(r["eta"], de) if r["eta"] else T("heute", "today")
         r["span"] = _span(r["months"], de, False) if r["months"] else T("sofort", "now")
-    if routes:
+    small = a["mode"] == "month" and a.get("after", -1) >= 0  # a small buy they can pay this month: no savings plan for a cinema ticket
+    if small:
+        pass
+    elif routes:
         best = min(routes, key=lambda r: r["months"])
         best["best"] = True
         lines.append(T(f"Am schnellsten {best['short']}: " + (f"{best['per_month']} im Monat, so hättest du das Geld dafür im {best['when']} zusammen (in {_span(best['months'], True)})."
                                                               if best["months"] else "das geht schon heute, mit Reserve."),
                        f"Fastest {best['short']}: " + (f"{best['per_month']} a month, and you'd have the money for it by {best['when']} (in {_span(best['months'], False)})."
                                                        if best["months"] else "that works today, reserve included.")))
-    elif plan and plan["capacity"] <= 0:
+    elif plan and plan["capacity"] <= 0 and not small:
         lines.append(T("Im Moment bleibt im Schnitt nichts übrig; zuerst braucht es Luft im Budget.",
                        "Right now nothing is left over on average each month; the budget needs room first."))
     if a["verdict"] != "yes" and not given and (profile.get("goal") or {}).get("name") and profile["goal"]["name"].lower() != product.lower():

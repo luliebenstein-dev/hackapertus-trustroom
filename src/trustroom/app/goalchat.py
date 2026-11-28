@@ -17,7 +17,7 @@ import re
 import time
 from datetime import date
 
-from . import amounts, profile as profiles
+from . import amounts, lang, profile as profiles
 from .insights import _fmt_chf, plan_goal
 from .purchase import _NOT_FOR_GOALS, _goal_account, _kind, _month, _span, given_price, look_up
 
@@ -220,7 +220,7 @@ async def complete(text: str, facts: dict, profile: dict, account_ids: set[str])
 
 async def change(text: str, facts: dict, profile: dict, account_ids: set[str], allow_web: bool = False) -> dict:
     """Apply the change to the profile (the caller saves it) and say what happened."""
-    de = bool(re.search(r"[äöü]|\b(ich|mein|meine|ziel|auf|für|spare\w*|ändere?|neues|ab jetzt|bitte)\b", text, re.I))
+    de = lang.german(text)
     T = (lambda d, e: d) if de else (lambda d, e: e)
     old = profile.get("goal") or None
     want = parse(text)
