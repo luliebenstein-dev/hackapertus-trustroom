@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrustRoom pitch deck</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400..600&amp;family=Inter:wght@400;500;600&amp;display=swap">
+<style>
+/* TrustRoom pitch: the app's own look. Warm paper, a serif for the big words, deep teal, ochre as the one accent. */
+:root {
+  --paper: #F5F3EE;
+  --paper-2: #ECE7DE;
+  --ink: #17252B;
+  --body: #46525A;
+  --muted: #6B7479;
+  --teal: #1F5C55;
+  --teal-soft: #E3EDE8;
+  --ochre: #D19A3F;
+  --sage: #8DB4A5;
+  --clay: #B8613F;
+  --on-dark: #C9D6D3;
+  --line: #DDD6CA;
+}
+body { font-family: 'Inter', Arial, sans-serif; color: var(--ink); }
+section { padding: 128px; background: var(--paper); box-sizing: border-box; display: flex; flex-direction: column; counter-increment: page; }
+section.dark { background: var(--ink); color: var(--paper); }
+section.teal { background: var(--teal); color: var(--paper); }
+section.alt { background: var(--paper-2); }
+
+/* Type scale: 120 / 72 / 48 / 32 / 24 */
+.eyebrow { font-size: 24px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--teal); margin: 0 0 24px; }
+.dark .eyebrow, .teal .eyebrow { color: var(--ochre); }
+h1 { font-family: 'Newsreader', Georgia, serif; font-weight: 500; font-size: 120px; line-height: 1.02; letter-spacing: -0.02em; margin: 0; }
+h2 { font-family: 'Newsreader', Georgia, serif; font-weight: 500; font-size: 72px; line-height: 1.08; letter-spacing: -0.015em; margin: 0; color: var(--ink); }
+.dark h2, .teal h2 { color: var(--paper); }
+h3 { font-family: 'Inter', Arial, sans-serif; font-weight: 600; font-size: 32px; line-height: 1.25; margin: 0; color: var(--ink); }
+.dark h3, .teal h3 { color: var(--paper); }
+p { font-size: 32px; line-height: 1.4; margin: 0; color: var(--body); }
+.dark p, .teal p { color: var(--on-dark); }
+.lead { font-size: 48px; line-height: 1.3; font-family: 'Newsreader', Georgia, serif; color: var(--body); }
+.dark .lead, .teal .lead { color: var(--on-dark); }
+.small { font-size: 24px; line-height: 1.4; color: var(--muted); }
+.dark .small, .teal .small { color: var(--on-dark); }
+.accent { color: var(--ochre); }
+.tealtext { color: var(--teal); }
+
+/* Footer: page number + topic */
+.foot { position: absolute; left: 128px; bottom: 64px; width: 1664px; display: flex; justify-content: space-between; }
+.foot p { font-size: 24px; color: var(--muted); }
+.dark .foot p, .teal .foot p { color: var(--on-dark); }
+.withfoot { padding: 128px 128px 160px; }
+
+/* Cards */
+.row { display: flex; gap: 40px; }
+.card { flex: 1; background: #FBFAF6; border: 2px solid var(--line); border-radius: 24px; padding: 48px; display: flex; flex-direction: column; gap: 20px; }
+.dark .card { background: #22333A; border-color: #2F454D; }
+.card .tag { align-self: flex-start; font-size: 24px; font-weight: 600; padding: 6px 18px; border-radius: 999px; background: var(--teal-soft); color: var(--teal); }
+.quote { font-family: 'Newsreader', Georgia, serif; font-size: 40px; line-height: 1.3; color: var(--ink); }
+.dark .quote { color: var(--paper); }
+.who { font-size: 24px; color: var(--muted); }
+.dark .who { color: var(--on-dark); }
+
+/* Screens */
+.shot { border-radius: 20px; border: 2px solid var(--line); background: #FBFAF6; object-fit: contain; }
+.split { display: flex; gap: 80px; align-items: center; flex: 1; }
+.split .text { flex: 1; display: flex; flex-direction: column; gap: 32px; }
+.points { display: flex; flex-direction: column; gap: 24px; }
+.point { display: flex; gap: 20px; align-items: flex-start; }
+.point .dot { width: 16px; height: 16px; border-radius: 8px; background: var(--ochre); margin-top: 16px; flex: none; }
+.point p { font-size: 32px; color: var(--ink); }
+.dark .point p { color: var(--paper); }
+.level { align-self: flex-start; font-size: 24px; font-weight: 600; padding: 8px 20px; border-radius: 999px; background: var(--teal); color: var(--paper); }
+
+/* Flow diagram */
+.flow { display: flex; align-items: center; gap: 0; }
+.step { width: 330px; background: #FBFAF6; border: 2px solid var(--line); border-radius: 20px; padding: 32px; display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; }
+.step.hl { background: var(--teal); border-color: var(--teal); }
+.step.hl h3, .step.hl p { color: var(--paper); }
+.step p { font-size: 24px; }
+.flow x-connector { width: 72px; color: var(--sage); border-width: 4px; }
+
+/* Pillars */
+.pillar { flex: 1; border-top: 6px solid var(--ochre); padding-top: 40px; display: flex; flex-direction: column; gap: 20px; }
+.pillar .num { font-family: 'Newsreader', Georgia, serif; font-size: 72px; line-height: 1; color: var(--ochre); }
+.vs { display: flex; gap: 40px; }
+.vs .col { flex: 1; border-radius: 24px; padding: 40px 48px; display: flex; flex-direction: column; gap: 16px; }
+.vs .them { background: var(--paper-2); }
+.vs .us { background: var(--teal); }
+.vs .us h3, .vs .us p { color: var(--paper); }
+.big { font-family: 'Newsreader', Georgia, serif; font-size: 120px; line-height: 1; color: var(--teal); }
+
+/* Arrival motion: content rises in, staged */
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } }
+.in { animation: rise 600ms cubic-bezier(0.2, 0.75, 0.15, 1) both; animation-delay: calc(var(--i, 0) * 120ms); }
+
+/* ===== Slides 7 and 8: Apertus builds the page from the block library ===== */
+.stage { position: relative; width: 1664px; height: 640px; }
+.lib { position: absolute; left: 0; top: 92px; width: 386px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
+.cell { height: 44px; border-radius: 9px; background: #1B2A30; border: 2px solid #26383F; box-sizing: border-box; animation: scan 700ms ease-in-out both; animation-delay: calc(1700ms + var(--i, 0) * 14ms); }
+.cell.gone { background: #17252B; border: 2px dashed #3E5A63; animation: none; }
+@keyframes scan { 0% { border-color: #26383F; } 45% { border-color: #8DB4A5; background-color: #22353B; } 100% { border-color: #26383F; background-color: #1B2A30; } }
+.tag { position: absolute; }
+.tag p { font-size: 24px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #6E8A90; }
+.win { position: absolute; box-sizing: border-box; background: #F5F3EE; border-radius: 18px; padding: 14px 20px; display: flex; align-items: flex-start; gap: 8px; }
+.win p { font-size: 24px; font-weight: 600; color: var(--ink); margin-left: 8px; }
+.wdot { width: 12px; height: 12px; border-radius: 6px; background: #CFC7B9; margin-top: 10px; }
+.slot { position: absolute; box-sizing: border-box; border-radius: 10px; border: 2px dashed #D4CDC1; }
+.blk { position: absolute; box-sizing: border-box; border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+.blk .ln { height: 10px; border-radius: 5px; }
+.blk .bars { flex: 1; display: flex; align-items: flex-end; gap: 10px; }
+.blk .bars div { flex: 1; background: #F5F3EE; border-radius: 4px; opacity: 0.85; }
+.blk .ring2 { width: 56px; height: 56px; border-radius: 28px; border: 8px solid #F5F3EE; box-sizing: border-box; align-self: center; margin-top: 6px; }
+.src { position: absolute; box-sizing: border-box; border-radius: 999px; border: 2px solid #3E5A63; background: #1E2F35; padding: 8px 22px; }
+.src p { font-size: 24px; font-weight: 500; color: var(--on-dark); }
+.note { position: absolute; }
+@keyframes reveal { from { opacity: 0; } }
+.note p { font-size: 24px; color: #8FA3A8; text-align: center; }
+
+.core { position: absolute; left: 720px; top: 230px; width: 200px; height: 200px; box-sizing: border-box; border-radius: 100px; background: var(--ochre); display: flex; flex-direction: column; align-items: center; justify-content: center; animation: coreon 500ms ease-out 1300ms both, corepulse 2200ms ease-in-out 1900ms infinite alternate; }
+.core h3 { font-family: 'Newsreader', Georgia, serif; font-weight: 500; font-size: 44px; color: var(--ink); animation: inkon 500ms ease-out 1300ms both; }
+@keyframes coreon { from { background-color: #22333A; box-shadow: 0 0 0 0 rgba(209, 154, 63, 0); } }
+@keyframes inkon { from { color: #4A5C62; } }
+@keyframes corepulse { from { box-shadow: 0 0 0 0 rgba(209, 154, 63, 0.55); } to { box-shadow: 0 0 0 30px rgba(209, 154, 63, 0); } }
+@keyframes cf0 {
+  0% { transform: translate(-1238px, 0px) rotate(0deg) scale(0.16, 0.61); background-color: #1B2A30; }
+  51.19% { transform: translate(-1238px, 0px) rotate(0deg) scale(0.16, 0.61); background-color: #1B2A30; }
+  56.43% { transform: translate(-1238px, 0px) rotate(0deg) scale(0.19, 0.76); background-color: #1F5C55; }
+  69.05% { transform: translate(-1238px, 0px) rotate(0deg) scale(0.16, 0.61); }
+  73.38% { transform: translate(-1238px, -26px) rotate(-8deg) scale(0.22, 0.86); }
+  81.43% { transform: translate(-794px, 162px) rotate(0deg) scale(0.25, 0.86); }
+  84.52% { transform: translate(-644px, 162px) rotate(0deg) scale(0.11, 0.39); }
+  87.62% { transform: translate(-494px, 162px) rotate(0deg) scale(0.25, 0.86); }
+  96.90% { transform: translate(0px, -10px) rotate(0deg) scale(1.03, 1.03); }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); }
+}
+.cf0 { animation: cf0 4200ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.cf0 > div { animation: reveal 300ms ease-out 2300ms both; }
+@keyframes cf1 {
+  0% { transform: translate(-1210.5px, -46px) rotate(0deg) scale(0.32, 0.44); background-color: #1B2A30; }
+  50.67% { transform: translate(-1210.5px, -46px) rotate(0deg) scale(0.32, 0.44); background-color: #1B2A30; }
+  55.61% { transform: translate(-1210.5px, -46px) rotate(0deg) scale(0.4, 0.55); background-color: #8DB4A5; }
+  70.85% { transform: translate(-1210.5px, -46px) rotate(0deg) scale(0.32, 0.44); }
+  74.93% { transform: translate(-1210.5px, -72px) rotate(-8deg) scale(0.45, 0.62); }
+  82.51% { transform: translate(-700.5px, 62px) rotate(0deg) scale(0.52, 0.62); }
+  85.43% { transform: translate(-550.5px, 62px) rotate(0deg) scale(0.23, 0.28); }
+  88.34% { transform: translate(-400.5px, 62px) rotate(0deg) scale(0.52, 0.62); }
+  97.09% { transform: translate(0px, -10px) rotate(0deg) scale(1.03, 1.03); }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); }
+}
+.cf1 { animation: cf1 4460ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.cf1 > div { animation: reveal 300ms ease-out 2410ms both; }
+@keyframes cf2 {
+  0% { transform: translate(-1265.5px, 8px) rotate(0deg) scale(0.32, 0.44); background-color: #1B2A30; }
+  50.21% { transform: translate(-1265.5px, 8px) rotate(0deg) scale(0.32, 0.44); background-color: #1B2A30; }
+  54.87% { transform: translate(-1265.5px, 8px) rotate(0deg) scale(0.4, 0.55); background-color: #D19A3F; }
+  72.46% { transform: translate(-1265.5px, 8px) rotate(0deg) scale(0.32, 0.44); }
+  76.31% { transform: translate(-1265.5px, -18px) rotate(-8deg) scale(0.45, 0.62); }
+  83.47% { transform: translate(-887.5px, 62px) rotate(0deg) scale(0.52, 0.62); }
+  86.23% { transform: translate(-737.5px, 62px) rotate(0deg) scale(0.23, 0.28); }
+  88.98% { transform: translate(-587.5px, 62px) rotate(0deg) scale(0.52, 0.62); }
+  97.25% { transform: translate(0px, -10px) rotate(0deg) scale(1.03, 1.03); }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); }
+}
+.cf2 { animation: cf2 4720ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.cf2 > div { animation: reveal 300ms ease-out 2520ms both; }
+@keyframes cf3 {
+  0% { transform: translate(-1370px, 6px) rotate(0deg) scale(0.16, 0.48); background-color: #1B2A30; }
+  49.80% { transform: translate(-1370px, 6px) rotate(0deg) scale(0.16, 0.48); background-color: #1B2A30; }
+  54.22% { transform: translate(-1370px, 6px) rotate(0deg) scale(0.19, 0.6); background-color: #4E6A85; }
+  73.90% { transform: translate(-1370px, 6px) rotate(0deg) scale(0.16, 0.48); }
+  77.55% { transform: translate(-1370px, -20px) rotate(-8deg) scale(0.22, 0.67); }
+  84.34% { transform: translate(-794px, -48px) rotate(0deg) scale(0.25, 0.67); }
+  86.95% { transform: translate(-644px, -48px) rotate(0deg) scale(0.11, 0.3); }
+  89.56% { transform: translate(-494px, -48px) rotate(0deg) scale(0.25, 0.67); }
+  97.39% { transform: translate(0px, -10px) rotate(0deg) scale(1.03, 1.03); }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); }
+}
+.cf3 { animation: cf3 4980ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.cf3 > div { animation: reveal 300ms ease-out 2630ms both; }
+@keyframes cf4 {
+  0% { transform: translate(-1172px, -50px) rotate(0deg) scale(0.16, 0.44); background-color: #1B2A30; }
+  49.43% { transform: translate(-1172px, -50px) rotate(0deg) scale(0.16, 0.44); background-color: #1B2A30; }
+  53.63% { transform: translate(-1172px, -50px) rotate(0deg) scale(0.19, 0.55); background-color: #DDD6CA; }
+  75.19% { transform: translate(-1172px, -50px) rotate(0deg) scale(0.16, 0.44); }
+  78.66% { transform: translate(-1172px, -76px) rotate(-8deg) scale(0.22, 0.62); }
+  85.11% { transform: translate(-794px, -158px) rotate(0deg) scale(0.25, 0.62); }
+  87.60% { transform: translate(-644px, -158px) rotate(0deg) scale(0.11, 0.28); }
+  90.08% { transform: translate(-494px, -158px) rotate(0deg) scale(0.25, 0.62); }
+  97.52% { transform: translate(0px, -10px) rotate(0deg) scale(1.03, 1.03); }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); }
+}
+.cf4 { animation: cf4 5240ms cubic-bezier(0.4, 0, 0.2, 1) both; }
+.cf4 > div { animation: reveal 300ms ease-out 2740ms both; }
+.rstage { position: relative; width: 1664px; height: 700px; }
+.lib.still .cell { animation: none; }
+.card2 { position: absolute; width: 270px; box-sizing: border-box; border-radius: 18px; background: #22353B; border: 2px solid #3E5A63; padding: 14px 18px; display: flex; flex-direction: column; gap: 6px; }
+.card2 .q { font-size: 24px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #8DB4A5; }
+.card2 .a { font-size: 26px; line-height: 1.3; color: var(--paper); font-weight: 500; }
+.card2.pop { animation: pop 500ms ease-out both; animation-delay: calc(300ms + var(--i, 0) * 200ms); }
+@keyframes pop { from { opacity: 0; transform: translate(0px, 20px) scale(0.92, 0.92); } }
+.bot { position: absolute; left: 730px; top: 300px; width: 180px; display: flex; flex-direction: column; align-items: center; }
+.bot.walking { animation: walk 9900ms ease-in-out 0ms both; }
+.bot .ant { width: 6px; height: 26px; background: #B8853A; }
+.bot .bulb { width: 22px; height: 22px; border-radius: 11px; background: #F5D9A6; box-shadow: 0 0 18px 4px rgba(245, 217, 166, 0.55); }
+.bot .head { width: 170px; height: 112px; box-sizing: border-box; border-radius: 30px; background: var(--ochre); display: flex; align-items: center; justify-content: center; gap: 34px; animation: bob 900ms ease-in-out 0ms infinite alternate; }
+.bot .eye { width: 26px; height: 34px; border-radius: 13px; background: #17252B; animation: blink 3200ms ease-in-out 800ms infinite; }
+.bot .neck { width: 30px; height: 10px; background: #B8853A; }
+.bot .body { width: 130px; height: 88px; box-sizing: border-box; border-radius: 20px; background: #C38B36; display: flex; align-items: center; justify-content: center; }
+.bot .body p { font-size: 24px; font-weight: 600; color: #17252B; }
+.bot .legs { display: flex; gap: 34px; }
+.bot .leg { width: 22px; height: 30px; border-radius: 0 0 8px 8px; background: #B8853A; }
+@keyframes bob { from { transform: translate(0px, 0px); } to { transform: translate(0px, -6px); } }
+@keyframes blink { 0%, 92%, 100% { transform: scale(1, 1); } 96% { transform: scale(1, 0.1); } }
+@keyframes walk {
+  0.00% { transform: translate(0px, 0px) rotate(0deg); }
+  24.75% { transform: translate(0px, 0px) rotate(0deg); }
+  29.29% { transform: translate(-330px, 0px) rotate(0deg); }
+  31.92% { transform: translate(-330px, 0px) rotate(0deg); }
+  36.57% { transform: translate(300px, 0px) rotate(-4deg); }
+  38.38% { transform: translate(300px, 0px) rotate(0deg); }
+  42.42% { transform: translate(-330px, 0px) rotate(0deg); }
+  45.05% { transform: translate(-330px, 0px) rotate(0deg); }
+  49.70% { transform: translate(300px, 0px) rotate(-4deg); }
+  51.52% { transform: translate(300px, 0px) rotate(0deg); }
+  55.56% { transform: translate(-330px, 0px) rotate(0deg); }
+  58.18% { transform: translate(-330px, 0px) rotate(0deg); }
+  62.83% { transform: translate(300px, 0px) rotate(-4deg); }
+  64.65% { transform: translate(300px, 0px) rotate(0deg); }
+  68.69% { transform: translate(-330px, 0px) rotate(0deg); }
+  71.31% { transform: translate(-330px, 0px) rotate(0deg); }
+  75.96% { transform: translate(300px, 0px) rotate(-4deg); }
+  77.78% { transform: translate(300px, 0px) rotate(0deg); }
+  81.82% { transform: translate(-330px, 0px) rotate(0deg); }
+  84.44% { transform: translate(-330px, 0px) rotate(0deg); }
+  89.09% { transform: translate(300px, 0px) rotate(-4deg); }
+  90.91% { transform: translate(300px, 0px) rotate(0deg); }
+  94.95% { transform: translate(0px, 0px) rotate(0deg); }
+  100.00% { transform: translate(0px, 0px) rotate(0deg); }
+}@keyframes in0 {
+  0% { opacity: 1; transform: translate(0px, 0px) scale(1, 1); }
+  35.71% { opacity: 1; transform: translate(0px, 0px) scale(1, 1); }
+  46.43% { opacity: 1; transform: translate(0px, -14px) scale(1.04, 1.04); }
+  90.00% { opacity: 1; transform: translate(281px, 270px) scale(0.18, 0.18); }
+  100% { opacity: 0; transform: translate(281px, 270px) scale(0.05, 0.05); }
+}
+.in0 { opacity: 0; transform: translate(281px, 270px) scale(0.05, 0.05); animation: in0 1400ms ease-in-out 0ms both; }@keyframes in1 {
+  0% { opacity: 1; transform: translate(0px, 0px) scale(1, 1); }
+  47.06% { opacity: 1; transform: translate(0px, 0px) scale(1, 1); }
+  55.88% { opacity: 1; transform: translate(0px, -14px) scale(1.04, 1.04); }
+  91.76% { opacity: 1; transform: translate(-9px, 270px) scale(0.18, 0.18); }
+  100% { opacity: 0; transform: translate(-9px, 270px) scale(0.05, 0.05); }
+}
+.in1 { opacity: 0; transform: translate(-9px, 270px) scale(0.05, 0.05); animation: in1 1700ms ease-in-out 0ms both; }@keyframes in2 {
+  0% { opacity: 1; transform: translate(0px, 0px) scale(1, 1); }
+  55.00% { opacity: 1; transform: translate(0px, 0px) scale(1, 1); }
+  62.50% { opacity: 1; transform: translate(0px, -14px) scale(1.04, 1.04); }
+  93.00% { opacity: 1; transform: translate(-299px, 270px) scale(0.18, 0.18); }
+  100% { opacity: 0; transform: translate(-299px, 270px) scale(0.05, 0.05); }
+}
+.in2 { opacity: 0; transform: translate(-299px, 270px) scale(0.05, 0.05); animation: in2 2000ms ease-in-out 0ms both; }@keyframes rb0 {
+  0% { transform: translate(-1238px, 0px) rotate(0deg) scale(0.16, 0.61); background-color: #1B2A30; }
+  44.74% { transform: translate(-1238px, 0px) rotate(0deg) scale(0.16, 0.61); background-color: #1B2A30; }
+  51.32% { transform: translate(-1238px, 0px) rotate(0deg) scale(0.2, 0.79); background-color: #1F5C55; }
+  57.89% { transform: translate(-1238px, 0px) rotate(0deg) scale(0.16, 0.61); background-color: #1F5C55; }
+  76.32% { transform: translate(-1238px, 0px) rotate(0deg) scale(0.16, 0.61); background-color: #1F5C55; }
+  83.16% { transform: translate(-974px, 106px) rotate(-6deg) scale(0.27, 0.89); }
+  95.26% { transform: translate(-344px, 106px) rotate(6deg) scale(0.27, 0.89); }
+  97.89% { transform: translate(0px, -12px) rotate(0deg) scale(1.03, 1.03); }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); background-color: #1F5C55; }
+}
+.rb0 { animation: rb0 3800ms ease-in-out 0ms both; }
+@keyframes rbin0 { 0%, 96.84% { opacity: 0; } 100% { opacity: 1; } }
+.rb0 > div { animation: rbin0 3800ms linear 0ms both; }
+@keyframes rb1 {
+  0% { transform: translate(-1210.5px, -46px) rotate(0deg) scale(0.32, 0.44); background-color: #1B2A30; }
+  36.27% { transform: translate(-1210.5px, -46px) rotate(0deg) scale(0.32, 0.44); background-color: #1B2A30; }
+  41.18% { transform: translate(-1210.5px, -46px) rotate(0deg) scale(0.42, 0.57); background-color: #8DB4A5; }
+  46.08% { transform: translate(-1210.5px, -46px) rotate(0deg) scale(0.32, 0.44); background-color: #8DB4A5; }
+  82.35% { transform: translate(-1210.5px, -46px) rotate(0deg) scale(0.32, 0.44); background-color: #8DB4A5; }
+  87.45% { transform: translate(-880.5px, 6px) rotate(-6deg) scale(0.55, 0.64); }
+  96.47% { transform: translate(-250.5px, 6px) rotate(6deg) scale(0.55, 0.64); }
+  98.43% { transform: translate(0px, -12px) rotate(0deg) scale(1.03, 1.03); }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); background-color: #8DB4A5; }
+}
+.rb1 { animation: rb1 5100ms ease-in-out 0ms both; }
+@keyframes rbin1 { 0%, 97.65% { opacity: 0; } 100% { opacity: 1; } }
+.rb1 > div { animation: rbin1 5100ms linear 0ms both; }
+@keyframes rb2 {
+  0% { transform: translate(-1265.5px, 8px) rotate(0deg) scale(0.32, 0.44); background-color: #1B2A30; }
+  31.25% { transform: translate(-1265.5px, 8px) rotate(0deg) scale(0.32, 0.44); background-color: #1B2A30; }
+  35.16% { transform: translate(-1265.5px, 8px) rotate(0deg) scale(0.42, 0.57); background-color: #D19A3F; }
+  39.06% { transform: translate(-1265.5px, 8px) rotate(0deg) scale(0.32, 0.44); background-color: #D19A3F; }
+  85.94% { transform: translate(-1265.5px, 8px) rotate(0deg) scale(0.32, 0.44); background-color: #D19A3F; }
+  90.00% { transform: translate(-1067.5px, 6px) rotate(-6deg) scale(0.55, 0.64); }
+  97.19% { transform: translate(-437.5px, 6px) rotate(6deg) scale(0.55, 0.64); }
+  98.75% { transform: translate(0px, -12px) rotate(0deg) scale(1.03, 1.03); }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); background-color: #D19A3F; }
+}
+.rb2 { animation: rb2 6400ms ease-in-out 0ms both; }
+@keyframes rbin2 { 0%, 98.12% { opacity: 0; } 100% { opacity: 1; } }
+.rb2 > div { animation: rbin2 6400ms linear 0ms both; }
+@keyframes rb3 {
+  0% { transform: translate(-1370px, 6px) rotate(0deg) scale(0.16, 0.48); background-color: #1B2A30; }
+  27.92% { transform: translate(-1370px, 6px) rotate(0deg) scale(0.16, 0.48); background-color: #1B2A30; }
+  31.17% { transform: translate(-1370px, 6px) rotate(0deg) scale(0.2, 0.62); background-color: #4E6A85; }
+  34.42% { transform: translate(-1370px, 6px) rotate(0deg) scale(0.16, 0.48); background-color: #4E6A85; }
+  88.31% { transform: translate(-1370px, 6px) rotate(0deg) scale(0.16, 0.48); background-color: #4E6A85; }
+  91.69% { transform: translate(-974px, -104px) rotate(-6deg) scale(0.27, 0.7); }
+  97.66% { transform: translate(-344px, -104px) rotate(6deg) scale(0.27, 0.7); }
+  98.96% { transform: translate(0px, -12px) rotate(0deg) scale(1.03, 1.03); }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); background-color: #4E6A85; }
+}
+.rb3 { animation: rb3 7700ms ease-in-out 0ms both; }
+@keyframes rbin3 { 0%, 98.44% { opacity: 0; } 100% { opacity: 1; } }
+.rb3 > div { animation: rbin3 7700ms linear 0ms both; }
+@keyframes rb4 {
+  0% { transform: translate(-1172px, -50px) rotate(0deg) scale(0.16, 0.44); background-color: #1B2A30; }
+  25.56% { transform: translate(-1172px, -50px) rotate(0deg) scale(0.16, 0.44); background-color: #1B2A30; }
+  28.33% { transform: translate(-1172px, -50px) rotate(0deg) scale(0.2, 0.57); background-color: #DDD6CA; }
+  31.11% { transform: translate(-1172px, -50px) rotate(0deg) scale(0.16, 0.44); background-color: #DDD6CA; }
+  90.00% { transform: translate(-1172px, -50px) rotate(0deg) scale(0.16, 0.44); background-color: #DDD6CA; }
+  92.89% { transform: translate(-974px, -214px) rotate(-6deg) scale(0.27, 0.64); }
+  98.00% { transform: translate(-344px, -214px) rotate(6deg) scale(0.27, 0.64); }
+  99.11% { transform: translate(0px, -12px) rotate(0deg) scale(1.03, 1.03); }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1, 1); background-color: #DDD6CA; }
+}
+.rb4 { animation: rb4 9000ms ease-in-out 0ms both; }
+@keyframes rbin4 { 0%, 98.67% { opacity: 0; } 100% { opacity: 1; } }
+.rb4 > div { animation: rbin4 9000ms linear 0ms both; }.lines8 { opacity: 0; animation: linesout 2600ms ease-in 0ms both; }
+@keyframes linesout { 0%, 84% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Why blocks: bank page + AI chatbot = TrustRoom */
+.eq { display: flex; align-items: stretch; }
+.eqcard { width: 470px; box-sizing: border-box; border-radius: 24px; padding: 40px 44px; display: flex; flex-direction: column; gap: 14px; background: var(--paper-2); }
+.eqcard.us { background: var(--teal); }
+.eqcard.us h3, .eqcard.us p { color: var(--paper); }
+.eqcard .small { font-weight: 600; letter-spacing: 0.04em; }
+.eqcard h3 { font-family: 'Newsreader', Georgia, serif; font-weight: 500; font-size: 48px; line-height: 1.1; }
+.eqsign { width: 127px; display: flex; align-items: center; justify-content: center; }
+.eqsign p { font-family: 'Newsreader', Georgia, serif; font-size: 96px; color: var(--ochre); line-height: 1; }
+
+/* Chat mock */
+.chatbox { width: 860px; box-sizing: border-box; background: #FBFAF6; border: 2px solid var(--line); border-radius: 24px; padding: 36px; display: flex; flex-direction: column; gap: 24px; }
+.ask { align-self: flex-end; background: var(--ink); border-radius: 20px; padding: 16px 24px; }
+.ask p { color: var(--paper); font-size: 26px; }
+.reply { display: flex; flex-direction: column; gap: 12px; background: var(--paper); border: 2px solid var(--line); border-radius: 20px; padding: 24px 28px; }
+.reply .key { font-size: 28px; font-weight: 600; color: var(--ink); line-height: 1.35; }
+.reply p { font-size: 26px; line-height: 1.4; }
+.reply .lnk { font-size: 24px; font-weight: 600; color: var(--teal); }
+.tip { align-self: flex-start; background: var(--ink); border-radius: 14px; padding: 12px 18px; }
+.tip p { font-size: 24px; color: var(--paper); }
+.steps { flex: 1; display: flex; flex-direction: column; gap: 36px; }
+.stepn { display: flex; gap: 24px; align-items: flex-start; }
+.stepn .n { font-family: 'Newsreader', Georgia, serif; font-size: 56px; line-height: 1; color: var(--ochre); width: 44px; flex: none; }
+.stepn h3 { font-size: 30px; }
+.stepn p { font-size: 26px; margin-top: 6px; }
+
+/* Closing: three pillars, big */
+.big3 { display: flex; gap: 64px; }
+.big3 .col { flex: 1; display: flex; flex-direction: column; gap: 18px; }
+.big3 .n { font-size: 32px; font-weight: 600; color: var(--ochre); }
+.big3 h2 { font-size: 88px; line-height: 1; }
+.big3 p { font-size: 32px; }
+
+/* Slide 5: what it learns and your profile as small blocks, every arrow into your page */
+.astage { position: relative; width: 1664px; }
+.colhead { position: absolute; font-size: 28px; font-weight: 600; color: var(--teal); }
+.lchip, .pchip { position: absolute; box-sizing: border-box; height: 72px; border-radius: 14px; padding: 0 20px; display: flex; align-items: center; }
+.lchip { background: #FBFAF6; border: 2px solid var(--line); }
+.pchip { background: var(--teal-soft); border: 2px solid var(--sage); }
+.lchip p, .pchip p { font-size: 24px; color: var(--ink); white-space: nowrap; }
+.pagecard { position: absolute; box-sizing: border-box; border-radius: 24px; background: var(--teal); padding: 36px; display: flex; flex-direction: column; gap: 16px; }
+.pagecard h3 { color: var(--paper); }
+.pagecard p { font-size: 24px; line-height: 1.35; color: var(--on-dark); }
+.pagecard .mini { border-radius: 10px; background: #8DB4A5; }
+@keyframes fade { from { opacity: 0; } }
+.fade { animation: fade 700ms ease-out both; animation-delay: calc(var(--i, 0) * 120ms); }
+
+/* Slide 9: a prewritten block with stencil holes, filled by the bank */
+.bstage { position: relative; width: 1664px; height: 460px; }
+.stencil { position: absolute; box-sizing: border-box; background: #FBFAF6; border: 2px solid var(--line); border-radius: 24px; box-shadow: 0 4px 24px rgba(23, 37, 43, 0.06); }
+.stitle { position: absolute; font-size: 24px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.slabel { position: absolute; font-size: 28px; color: var(--body); }
+.hole { position: absolute; box-sizing: border-box; border-radius: 14px; background: var(--ink); border: 3px dashed var(--sage); display: flex; align-items: center; justify-content: center; }
+.hole p { font-size: 30px; font-weight: 600; color: var(--paper); }
+.badge { position: absolute; display: flex; align-items: center; gap: 10px; background: var(--teal-soft); border-radius: 999px; padding: 6px 18px 6px 12px; }
+.badge p { font-size: 24px; font-weight: 600; color: var(--teal); }
+.ledger { position: absolute; box-sizing: border-box; background: var(--paper-2); border-radius: 20px; }
+.lhead { position: absolute; font-size: 24px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--teal); }
+.lrow { position: absolute; font-size: 26px; color: var(--ink); }
+.anno { position: absolute; font-size: 26px; font-weight: 600; }
+.bot.sm { width: 140px; }
+.bot.sm .bulb { width: 16px; height: 16px; border-radius: 8px; }
+.bot.sm .ant { width: 5px; height: 16px; }
+.bot.sm .head { width: 120px; height: 80px; border-radius: 22px; gap: 24px; }
+.bot.sm .eye { width: 18px; height: 24px; border-radius: 9px; }
+.bot.sm .neck { width: 22px; height: 8px; }
+.bot.sm .body { width: 112px; height: 60px; border-radius: 16px; }
+.bot.sm .legs { gap: 24px; }
+.bot.sm .leg { width: 16px; height: 22px; }
+
+/* Slide 10: the chat answer, figures as holes filled by the bank */
+.ctext { position: absolute; font-size: 30px; color: var(--ink); }
+.struck { position: absolute; box-sizing: border-box; height: 48px; border-radius: 10px; border: 2px dashed #B8613F; padding: 0 14px; display: flex; align-items: center; }
+.struck p { font-size: 26px; font-weight: 600; color: #B8613F; text-decoration: line-through; }
+
+
+/* Slide 10 (simple): one chat exchange, figures as bank links that fill in, three short rules */
+.cchat { width: 1664px; display: flex; flex-direction: column; gap: 32px; }
+.cchat .ask { padding: 20px 32px; border-radius: 24px; }
+.cchat .ask p { font-size: 32px; }
+.cans { align-self: flex-start; box-sizing: border-box; width: 1440px; background: #FBFAF6; border: 2px solid var(--line); border-radius: 28px; padding: 40px 48px; display: flex; flex-direction: column; gap: 16px; }
+.cline { display: flex; align-items: center; gap: 16px; }
+.cline p { font-size: 42px; line-height: 1.3; color: var(--ink); white-space: nowrap; }
+.fig { box-sizing: border-box; width: 270px; height: 66px; border-radius: 14px; background: var(--teal-soft); border: 2px solid var(--sage); display: flex; align-items: center; justify-content: center; }
+.cline .fig p { font-weight: 600; color: var(--teal); }
+.crules { display: flex; gap: 64px; margin-top: 56px; }
+.crule { flex: 1; padding: 4px 0; display: flex; flex-direction: column; gap: 10px; }
+.crule h3 { font-size: 32px; }
+.crule p { font-size: 28px; }
+
+/* Slides 11 and 12: the fourth view, then its answer (what a web search would send) */
+.fstage { display: flex; gap: 40px; margin-top: 56px; height: 440px; align-items: flex-start; }
+.fcard { box-sizing: border-box; width: 386px; height: 400px; background: #FBFAF6; border: 2px solid var(--line); border-radius: 24px; padding: 36px; display: flex; flex-direction: column; justify-content: center; gap: 24px; }
+.fcard .fquote { font-family: 'Newsreader', Georgia, serif; font-size: 32px; line-height: 1.3; color: var(--ink); }
+.fwrap { position: relative; width: 386px; height: 440px; flex: none; }
+.fcard.four { background: var(--ink); border-color: var(--ink); }
+.fcard.four .fquote { font-size: 36px; color: var(--paper); }
+/* Click steps. Slide 11: click 1 = the fourth bubble appears. Slide 12: click 1 = the bubble slides left, then the teal panel rises. */
+.fwrap.fragment.fpop { opacity: 0; transform: translateY(24px); transition: opacity 500ms ease-out, transform 600ms cubic-bezier(0.2, 0.75, 0.15, 1); }
+.fwrap.fragment.fpop.visible { opacity: 1; transform: none; }
+.fwrap.fragment.fslide { opacity: 1; transform: translateX(1278px); transition: transform 1000ms cubic-bezier(0.45, 0, 0.2, 1); }
+.fwrap.fragment.fslide.visible { transform: none; }
+.gate.fragment.fgate { opacity: 0; transform: translateY(24px); transition: opacity 600ms ease-out 900ms, transform 700ms cubic-bezier(0.2, 0.75, 0.15, 1) 900ms; }
+.gate.fragment.fgate.visible { opacity: 1; transform: none; }
+.gate { box-sizing: border-box; width: 1198px; height: 400px; background: var(--teal); border-radius: 24px; padding: 48px 56px; display: flex; flex-direction: column; gap: 24px; }
+.gate .glabel { font-size: 24px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--sage); }
+.gate h3 { font-family: 'Newsreader', Georgia, serif; font-weight: 500; font-size: 56px; line-height: 1.1; color: var(--paper); }
+.gate .gquery { align-self: flex-start; font-family: Menlo, Consolas, monospace; font-size: 36px; font-weight: 600; color: var(--paper); background: var(--ink); border-radius: 14px; padding: 16px 28px; }
+.gbtns { display: flex; gap: 16px; }
+.gbtns .gbtn { font-size: 28px; font-weight: 600; padding: 12px 30px; border-radius: 14px; border: 2px solid var(--sage); color: var(--paper); }
+.gbtns .gbtn.yes { background: var(--paper); border-color: var(--paper); color: var(--teal); }
+
+</style>
+<style>
+html, body { margin: 0; height: 100%; background: #0E171B; overflow: hidden; }
+#deck { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 50% 50%; }
+#deck > section { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; display: none; }
+#deck > section.active, #deck > section.leaving { display: flex; }
+#deck > section.active { z-index: 2; animation: tr-in 500ms ease-out both; }
+#deck > section.leaving { z-index: 1; }
+#deck > section.instant { animation: none; }
+@keyframes tr-in { from { opacity: 0; } }
+#deck aside { display: none; }
+#bar { position: fixed; left: 0; bottom: 0; height: 4px; background: #8DB4A5; transition: width 300ms ease; z-index: 10; }
+#notes { position: fixed; left: 0; right: 0; bottom: 0; max-height: 40vh; overflow: auto; box-sizing: border-box; padding: 18px 24px 22px;
+  background: rgba(14, 23, 27, 0.94); color: #E8EEEC; font: 17px/1.5 Inter, Arial, sans-serif; z-index: 20; display: none; }
+#notes.on { display: block; }
+#notes b { color: #8DB4A5; font-weight: 600; }
+#hint { position: fixed; right: 16px; bottom: 14px; color: #C9D6D3; font: 13px/1.4 Inter, Arial, sans-serif; background: rgba(14, 23, 27, 0.75);
+  padding: 8px 12px; border-radius: 8px; z-index: 15; transition: opacity 600ms; pointer-events: none; }
+#hint.gone { opacity: 0; }
+</style>
+</head>
+<body>
+<div id="deck">
+<section id="cover" class="dark" data-transition="fade">
+<p class="eyebrow">Hack Apertus Zurich · ti&amp;m challenge</p>
+<div style="flex:1"></div>
+<h1>TrustRoom</h1>
+<div style="flex:1"></div>
+<aside>Hi, we're [team name]. In the next minutes we'll show you the TrustRoom: an AI space inside e-banking that looks different for every customer, and that you can trust more than ChatGPT with your money.</aside>
+</section>
+<section id="question" class="withfoot" data-transition="fade">
+<p class="eyebrow">The question</p>
+<div style="flex:1"></div>
+<h2 class="in" style="width:1500px; font-size:96px; line-height:1.08">What do ChatGPT, Claude and Gemini give people that a bank has to deliver too?</h2>
+<p class="lead in" style="--i:2; margin-top:48px; width:1300px"></p>
+<div style="flex:1"></div>
+<div class="foot"><p>TrustRoom</p><p>2</p></div>
+<aside>We sat down together and asked ourselves the first question: what do Claude, ChatGPT and Gemini give people, so that they upload their financial data there, often with an uneasy feeling? Whatever that is, a bank has to deliver it too.</aside>
+</section>
+<section id="answers" class="withfoot" data-transition="fade">
+<p class="eyebrow">The answers</p>
+<h2 style="width:1500px">Three of us, three answers</h2>
+<div class="row" style="margin-top:64px; flex:1">
+<div class="card in" style="--i:1;min-width:0;width:488px;flex:0 0 auto;box-sizing:border-box"><p class="quote" style="transform:translate(6px, 103px)">“It takes my whole mess of data and tells me what matters. No noise.”</p></div>
+<div class="card in" style="--i:2"><p class="quote" style="transform:translate(0, 103px)">“It knows my plans. I ask how my money fits what I already told it.”</p></div>
+<div class="card in" style="--i:3;min-width:0;width:554px;flex:0 0 auto;box-sizing:border-box"><p class="quote" style="transform:translate(7px, 90px)">“Every chart I want: trends, extrapolations, how my spending compares.”</p></div>
+</div>
+<div class="foot"><p>TrustRoom</p><p>3</p></div>
+<aside>One of us said: easy, I use it because it takes all that data and just gives me a short summary. No BS, just what's important. The second said: no, I use it because it has context. I can ask how my finances match the plans I already discussed with it. And the third said: guys, I use it because I can analyse every plot I want: trends, extrapolations, how my spending compares. Data, data, data.</aside>
+</section>
+<section id="insight" class="teal withfoot" data-transition="fade">
+<p class="eyebrow">The insight</p>
+<div style="flex:1"></div>
+<h2 class="in" style="font-size:96px; width:1500px">There is no single thing people want. So we didn’t build a single thing.</h2>
+<div style="flex:1"></div>
+<div class="foot"><p>TrustRoom</p><p>4</p></div>
+<aside>So we realised: there is not that one way to build it, because there is not that one thing people want. That became our project: a page that is fully individual to each person's needs and life, and that keeps adapting to what's happening.</aside>
+</section>
+<section id="adapt" class="withfoot" data-transition="fade">
+<p class="eyebrow">your own</p>
+<h2 style="width:1600px">Build for you - Changing with you</h2>
+<div style="flex:1"></div>
+<div class="astage" style="height:416px; margin-top:32px">
+<svg class="fade" style="--i:9; position:absolute; left:0; top:0" aria-label="Arrows from the start-up information on the left and from everyday use on the right all point into Your page in the middle" viewBox="0 0 1664 416" width="1664" height="416"><path d="M440 140 C530 140 512 166 588 166" stroke="#8DB4A5" stroke-width="3" fill="none"/><polygon points="588,158 602,166 588,174" fill="#8DB4A5"/><path d="M440 236 C530 236 512 256 588 256" stroke="#8DB4A5" stroke-width="3" fill="none"/><polygon points="588,248 602,256 588,264" fill="#8DB4A5"/><path d="M440 332 C530 332 512 346 588 346" stroke="#8DB4A5" stroke-width="3" fill="none"/><polygon points="588,338 602,346 588,354" fill="#8DB4A5"/><path d="M1224 92 C1134 92 1152 166 1076 166" stroke="#8DB4A5" stroke-width="3" fill="none"/><polygon points="1076,158 1062,166 1076,174" fill="#8DB4A5"/><path d="M1224 188 C1134 188 1152 226 1076 226" stroke="#8DB4A5" stroke-width="3" fill="none"/><polygon points="1076,218 1062,226 1076,234" fill="#8DB4A5"/><path d="M1224 284 C1134 284 1152 286 1076 286" stroke="#8DB4A5" stroke-width="3" fill="none"/><polygon points="1076,278 1062,286 1076,294" fill="#8DB4A5"/><path d="M1224 380 C1134 380 1152 346 1076 346" stroke="#8DB4A5" stroke-width="3" fill="none"/><polygon points="1076,338 1062,346 1076,354" fill="#8DB4A5"/></svg>
+<p class="colhead in" style="left:0; top:0; width:440px">Once, at the start</p>
+<p class="colhead in" style="--i:3; left:1224px; top:0; width:440px">Every day, as you use it</p>
+<div class="lchip in" style="--i:1; left:0px; top:104px; width:440px"><p>A minute of questions</p></div>
+<div class="lchip in" style="--i:2; left:0px; top:200px; width:440px"><p>Your accounts and documents</p></div>
+<div class="lchip in" style="--i:3; left:0px; top:296px; width:440px"><p>Your ChatGPT or Claude memory</p></div>
+<div class="pchip in" style="--i:4; left:1224px; top:56px; width:440px"><p>What you ask in the chat</p></div>
+<div class="pchip in" style="--i:5; left:1224px; top:152px; width:440px"><p>What you open, if you allow it</p></div>
+<div class="pchip in" style="--i:6; left:1224px; top:248px; width:440px"><p>Changes in your life and money</p></div>
+<div class="pchip in" style="--i:7; left:1224px; top:344px; width:440px"><p>Your own edits to your profile</p></div>
+<div class="pagecard in" style="--i:8; left:610px; top:56px; width:444px; height:360px"><h3 style="transform:translate(0, -21px)">Your page</h3><div class="mini" style="height:48px;transform:translate(0, -13px)"></div><div class="row" style="gap:12px"><div class="mini" style="flex:1;height:72px;transform:translate(-4px, -5px)"></div><div class="mini" style="flex:1;height:72px;background:#D19A3F;transform:translate(1px, -4px)"></div></div><div class="mini" style="height:48px;transform:translate(0, 12px)"></div></div>
+</div>
+<div style="flex:1"></div>
+<div class="foot"><p>TrustRoom</p><p>5</p></div>
+<aside>It doesn't just sort people into a few levels. The TrustRoom gets to know you in two ways. Once, at the start: a minute of questions, your accounts and documents, and, if you like, the memory you already built up with ChatGPT or Claude. And then every day, as you use it: what you ask in the chat, what you open if you allow it, changes in your life and your money, and your own edits to your profile, which you can always read and change. All of it flows into one place: your page, built from 48 blocks, which changes when your life does.</aside>
+</section>
+<section id="three" class="alt withfoot" data-transition="fade" style="padding:0">
+<div class="foot"><p>6</p></div>
+<p id="087607d4" style="box-sizing:border-box; position:absolute; top:50%; left:529.07px; width:1003px; font-family:Newsreader, Georgia, serif; font-size:120px; font-weight:500; font-style:normal; line-height:1.02; letter-spacing:-2.4px; text-transform:none; transform:translateY(-50%)">Product Demo</p>
+<aside>Here are three of our demo customers. Same bank, same data, but three completely different TrustRooms. Let's look at each of them.</aside>
+</section>
+<section id="robotintro" class="dark withfoot">
+<p class="eyebrow">How it works</p>
+<div style="flex:1"></div>
+<div class="rstage">
+<svg aria-label="Dotted lines lead from the three cards into the robot's head; a floor line runs under the robot" viewBox="0 0 1664 700" width="1664" height="700" style="position:absolute; left:0; top:0"><path d="M539 150 C539 230 820 190 820 292" stroke="#2F454D" stroke-width="3" stroke-dasharray="6 8" fill="none"/><path d="M829 150 C829 230 820 190 820 292" stroke="#2F454D" stroke-width="3" stroke-dasharray="6 8" fill="none"/><path d="M1119 150 C1119 230 820 190 820 292" stroke="#2F454D" stroke-width="3" stroke-dasharray="6 8" fill="none"/><path d="M440 630 L1230 630" stroke="#2F454D" stroke-width="3"/></svg>
+<div class="tag" style="left:0; top:44px"><p>48 blocks</p></div>
+<div class="lib still">
+<div class="cell" style="--i:0"></div>
+<div class="cell" style="--i:1"></div>
+<div class="cell" style="--i:2"></div>
+<div class="cell" style="--i:3"></div>
+<div class="cell" style="--i:4"></div>
+<div class="cell" style="--i:5"></div>
+<div class="cell" style="--i:6"></div>
+<div class="cell" style="--i:7"></div>
+<div class="cell" style="--i:8"></div>
+<div class="cell" style="--i:9"></div>
+<div class="cell" style="--i:10"></div>
+<div class="cell" style="--i:11"></div>
+<div class="cell" style="--i:12"></div>
+<div class="cell" style="--i:13"></div>
+<div class="cell" style="--i:14"></div>
+<div class="cell" style="--i:15"></div>
+<div class="cell" style="--i:16"></div>
+<div class="cell" style="--i:17"></div>
+<div class="cell" style="--i:18"></div>
+<div class="cell" style="--i:19"></div>
+<div class="cell" style="--i:20"></div>
+<div class="cell" style="--i:21"></div>
+<div class="cell" style="--i:22"></div>
+<div class="cell" style="--i:23"></div>
+<div class="cell" style="--i:24"></div>
+<div class="cell" style="--i:25"></div>
+<div class="cell" style="--i:26"></div>
+<div class="cell" style="--i:27"></div>
+<div class="cell" style="--i:28"></div>
+<div class="cell" style="--i:29"></div>
+<div class="cell" style="--i:30"></div>
+<div class="cell" style="--i:31"></div>
+<div class="cell" style="--i:32"></div>
+<div class="cell" style="--i:33"></div>
+<div class="cell" style="--i:34"></div>
+<div class="cell" style="--i:35"></div>
+<div class="cell" style="--i:36"></div>
+<div class="cell" style="--i:37"></div>
+<div class="cell" style="--i:38"></div>
+<div class="cell" style="--i:39"></div>
+<div class="cell" style="--i:40"></div>
+<div class="cell" style="--i:41"></div>
+<div class="cell" style="--i:42"></div>
+<div class="cell" style="--i:43"></div>
+<div class="cell" style="--i:44"></div>
+<div class="cell" style="--i:45"></div>
+<div class="cell" style="--i:46"></div>
+<div class="cell" style="--i:47"></div>
+</div>
+<div class="win" style="left:1264px; top:72px; width:400px; height:488px"><div class="wdot"></div><div class="wdot"></div><div class="wdot"></div><p>Your page</p></div>
+<div class="slot" style="left:1284px; top:132px; width:360px; height:72px"></div>
+<div class="slot" style="left:1284px; top:218px; width:173px; height:100px"></div>
+<div class="slot" style="left:1471px; top:218px; width:173px; height:100px"></div>
+<div class="slot" style="left:1284px; top:332px; width:360px; height:92px"></div>
+<div class="slot" style="left:1284px; top:438px; width:360px; height:100px"></div>
+<div class="card2 pop" style="left:404px; top:20px; --i:0"><p class="q">Your profile</p><p class="a">Single parent, tight budget</p></div>
+<div class="card2 pop" style="left:694px; top:20px; --i:1"><p class="q">Skills</p><p class="a">Pick blocks, never write numbers</p></div>
+<div class="card2 pop" style="left:984px; top:20px; --i:2"><p class="q">Preferences</p><p class="a">Simple view, calm words</p></div>
+<div class="bot"><div class="bulb"></div><div class="ant"></div><div class="head"><div class="eye"></div><div class="eye"></div></div><div class="neck"></div><div class="body"><p>Apertus</p></div><div class="legs"><div class="leg"></div><div class="leg"></div></div></div>
+</div>
+<div style="flex:1"></div>
+<div class="foot"><p>TrustRoom</p><p>7</p></div>
+<aside>Meet Apertus. Before it builds anything, it needs to know three things. Your profile: here, a single parent on a tight budget. Its skills: the fixed instructions, like pick blocks and never write a number. And your preferences: a simple view, calm words. Next slide: watch what it does with that.</aside>
+</section>
+<section id="robot" class="dark withfoot">
+<p class="eyebrow">How it works</p>
+<div style="flex:1"></div>
+<div class="rstage">
+<svg aria-label="A floor line runs under the robot" viewBox="0 0 1664 700" width="1664" height="700" style="position:absolute; left:0; top:0"><path d="M440 630 L1230 630" stroke="#2F454D" stroke-width="3"/></svg>
+<svg class="lines8" aria-label="Dotted lines from the three cards into the robot's head; they fade once the cards are inside" viewBox="0 0 1664 700" width="1664" height="700" style="position:absolute; left:0; top:0"><path d="M539 150 C539 230 820 190 820 292" stroke="#2F454D" stroke-width="3" stroke-dasharray="6 8" fill="none"/><path d="M829 150 C829 230 820 190 820 292" stroke="#2F454D" stroke-width="3" stroke-dasharray="6 8" fill="none"/><path d="M1119 150 C1119 230 820 190 820 292" stroke="#2F454D" stroke-width="3" stroke-dasharray="6 8" fill="none"/><circle cx="539" cy="150" r="8" fill="#F5D9A6" opacity="0"><animateMotion dur="600ms" begin="650ms" path="M0 0 c0 80, 281 40, 281 142"/><animate attributeName="opacity" values="0;1;1;0" dur="600ms" begin="650ms"/></circle><circle cx="829" cy="150" r="8" fill="#F5D9A6" opacity="0"><animateMotion dur="600ms" begin="950ms" path="M0 0 c0 80, -9 40, -9 142"/><animate attributeName="opacity" values="0;1;1;0" dur="600ms" begin="950ms"/></circle><circle cx="1119" cy="150" r="8" fill="#F5D9A6" opacity="0"><animateMotion dur="600ms" begin="1250ms" path="M0 0 c0 80, -299 40, -299 142"/><animate attributeName="opacity" values="0;1;1;0" dur="600ms" begin="1250ms"/></circle></svg>
+<div class="tag" style="left:0; top:44px"><p>48 blocks</p></div>
+<div class="lib still">
+<div class="cell" style="--i:0"></div>
+<div class="cell" style="--i:1"></div>
+<div class="cell" style="--i:2"></div>
+<div class="cell" style="--i:3"></div>
+<div class="cell" style="--i:4"></div>
+<div class="cell" style="--i:5"></div>
+<div class="cell" style="--i:6"></div>
+<div class="cell" style="--i:7"></div>
+<div class="cell" style="--i:8"></div>
+<div class="cell gone" style="--i:9"></div>
+<div class="cell" style="--i:10"></div>
+<div class="cell" style="--i:11"></div>
+<div class="cell" style="--i:12"></div>
+<div class="cell" style="--i:13"></div>
+<div class="cell gone" style="--i:14"></div>
+<div class="cell" style="--i:15"></div>
+<div class="cell" style="--i:16"></div>
+<div class="cell" style="--i:17"></div>
+<div class="cell" style="--i:18"></div>
+<div class="cell" style="--i:19"></div>
+<div class="cell" style="--i:20"></div>
+<div class="cell" style="--i:21"></div>
+<div class="cell gone" style="--i:22"></div>
+<div class="cell" style="--i:23"></div>
+<div class="cell" style="--i:24"></div>
+<div class="cell" style="--i:25"></div>
+<div class="cell" style="--i:26"></div>
+<div class="cell" style="--i:27"></div>
+<div class="cell" style="--i:28"></div>
+<div class="cell" style="--i:29"></div>
+<div class="cell" style="--i:30"></div>
+<div class="cell gone" style="--i:31"></div>
+<div class="cell" style="--i:32"></div>
+<div class="cell" style="--i:33"></div>
+<div class="cell" style="--i:34"></div>
+<div class="cell" style="--i:35"></div>
+<div class="cell" style="--i:36"></div>
+<div class="cell" style="--i:37"></div>
+<div class="cell" style="--i:38"></div>
+<div class="cell" style="--i:39"></div>
+<div class="cell gone" style="--i:40"></div>
+<div class="cell" style="--i:41"></div>
+<div class="cell" style="--i:42"></div>
+<div class="cell" style="--i:43"></div>
+<div class="cell" style="--i:44"></div>
+<div class="cell" style="--i:45"></div>
+<div class="cell" style="--i:46"></div>
+<div class="cell" style="--i:47"></div>
+</div>
+<div class="win" style="left:1264px; top:72px; width:400px; height:488px"><div class="wdot"></div><div class="wdot"></div><div class="wdot"></div><p>Your page</p></div>
+<div class="slot" style="left:1284px; top:132px; width:360px; height:72px"></div>
+<div class="slot" style="left:1284px; top:218px; width:173px; height:100px"></div>
+<div class="slot" style="left:1471px; top:218px; width:173px; height:100px"></div>
+<div class="slot" style="left:1284px; top:332px; width:360px; height:92px"></div>
+<div class="slot" style="left:1284px; top:438px; width:360px; height:100px"></div>
+<div class="card2 in0" style="left:404px; top:20px; --i:0"><p class="q">Your profile</p><p class="a">Single parent, tight budget</p></div>
+<div class="card2 in1" style="left:694px; top:20px; --i:1"><p class="q">Skills</p><p class="a">Pick blocks, never write numbers</p></div>
+<div class="card2 in2" style="left:984px; top:20px; --i:2"><p class="q">Preferences</p><p class="a">Simple view, calm words</p></div>
+<div class="bot walking"><div class="bulb"></div><div class="ant"></div><div class="head"><div class="eye"></div><div class="eye"></div></div><div class="neck"></div><div class="body"><p>Apertus</p></div><div class="legs"><div class="leg"></div><div class="leg"></div></div></div>
+<div class="blk rb0" style="left:1284px; top:132px; width:360px; height:72px; background:#1F5C55"><div class="ln" style="width:55%; background:#F5F3EE"></div><div class="ln" style="width:30%; background:#8DB4A5"></div></div>
+<div class="blk rb1" style="left:1284px; top:218px; width:173px; height:100px; background:#8DB4A5"><div class="bars"><div style="height:30%"></div><div style="height:65%"></div><div style="height:45%"></div><div style="height:85%"></div></div></div>
+<div class="blk rb2" style="left:1471px; top:218px; width:173px; height:100px; background:#D19A3F"><div class="ring2"></div></div>
+<div class="blk rb3" style="left:1284px; top:332px; width:360px; height:92px; background:#4E6A85"><div class="ln" style="width:70%; background:#C9D6D3"></div><div class="ln" style="width:45%; background:#C9D6D3"></div></div>
+<div class="blk rb4" style="left:1284px; top:438px; width:360px; height:100px; background:#DDD6CA"><div class="ln" style="width:60%; background:#6B7479"></div><div class="ln" style="width:35%; background:#6B7479"></div></div>
+</div>
+<div style="flex:1"></div>
+<div class="foot"><p>TrustRoom</p><p>8</p></div>
+<aside>All of that goes into Apertus. It finds the five blocks that fit, they light up in the library, and it carries them over one by one until your page is built. It never builds a block itself and never writes a number: it only picks and places blocks the bank already checked.</aside>
+</section>
+<section id="blocks" class="withfoot" data-transition="fade">
+<p class="eyebrow">Why blocks</p>
+<h2 style="width:1600px">Apertus places the block. The bank fills it.</h2>
+<div style="flex:1"></div>
+<div class="bstage" style="height:641px; margin-top:16px">
+<svg class="fade" aria-label="Each hole in the block is wired to a figure from the bank; the wires sit in a protected zone, and Apertus, standing below it, cannot touch them" viewBox="0 0 1664 641" width="1664" height="641" style="--i:6;position:absolute;left:0;top:0;transform:translate(0, 45px)"><path d="M751 185 L1139 185" stroke="#1F5C55" stroke-width="3"/><circle cx="751" cy="185" r="7" fill="#1F5C55"/><circle cx="1139" cy="185" r="7" fill="#1F5C55"/><path d="M751 270 L1139 270" stroke="#1F5C55" stroke-width="3"/><circle cx="751" cy="270" r="7" fill="#1F5C55"/><circle cx="1139" cy="270" r="7" fill="#1F5C55"/><path d="M751 355 L1139 355" stroke="#1F5C55" stroke-width="3"/><circle cx="751" cy="355" r="7" fill="#1F5C55"/><circle cx="1139" cy="355" r="7" fill="#1F5C55"/></svg>
+<div class="stencil in" style="--i:2;left:145px;top:0px;width:640px;height:420px;translate:0 45px"></div>
+<p class="stitle in" style="--i:2;left:187px;top:32px;width:300px;translate:0 45px">Savings goal</p>
+<h3 class="in" style="--i:2;left:187px;top:66px;width:300px;position:absolute;font-family:'Newsreader', Georgia, serif;font-weight:500;font-size:48px;translate:0 45px">Japan trip</h3>
+<div class="badge in" style="--i:3;left:427px;top:30px;translate:0 45px"><svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="#1F5C55" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><p>Prewritten, reviewed</p></div>
+<p class="slabel in" style="--i:3;left:187px;top:167px;width:270px;translate:0 45px">Saved so far</p>
+<div class="hole in" style="--i:4;left:465px;top:155px;width:280px;height:60px;translate:0 45px"><p>CHF 37’566</p></div>
+<p class="slabel in" style="--i:3;left:187px;top:252px;width:270px;translate:0 45px">Your goal</p>
+<div class="hole in" style="--i:5;left:465px;top:240px;width:280px;height:60px;translate:0 45px"><p>CHF 12’000</p></div>
+<p class="slabel in" style="--i:3;left:187px;top:337px;width:270px;translate:0 45px">Left after the trip</p>
+<div class="hole in" style="--i:6;left:465px;top:325px;width:280px;height:60px;translate:0 45px"><p>CHF 25’566</p></div>
+<div class="ledger in" style="--i:4;left:1145px;top:100px;width:374px;height:300px;translate:0 45px"></div>
+<p class="lhead in" style="--i:4;left:1173px;top:118px;width:334px;translate:0 45px">From the bank</p>
+<p class="lrow in" style="--i:5;left:1173px;top:169px;width:334px;translate:0 45px">Your Sparkonto balance</p>
+<p class="lrow in" style="--i:5;left:1173px;top:254px;width:334px;translate:0 45px">The goal you set</p>
+<p class="lrow in" style="--i:5;left:1173px;top:339px;width:334px;translate:0 45px">Computed by code</p>
+<svg class="fade" aria-label="Crossed-out mark" viewBox="0 0 48 48" width="48" height="48" style="--i:7;position:absolute;left:939px;top:361px;transform:translate(0, 45px)"><circle cx="24" cy="24" r="21" fill="#F5F3EE" stroke="#B8613F" stroke-width="4"/><path d="M15 15 L33 33 M33 15 L15 33" stroke="#B8613F" stroke-width="4" stroke-linecap="round"/></svg>
+<div class="bot sm in" style="--i:7; left:893px; top:431px"><div class="bulb" style="transform:translate(0, 45px)"></div><div class="ant" style="transform:translate(0, 45px)"></div><div class="head" style="translate:0 45px"><div class="eye"></div><div class="eye"></div></div><div class="neck" style="transform:translate(0, 45px)"></div><div class="body" style="transform:translate(0, 45px)"><p>Apertus</p></div><div class="legs"><div class="leg" style="transform:translate(0, 45px)"></div><div class="leg" style="transform:translate(0, 45px)"></div></div></div>
+<p class="anno in" style="--i:8;left:1061px;top:501px;width:300px;color:#B8613F;translate:0 45px">Apertus can’t touch</p>
+</div>
+<div style="flex:1"></div>
+<div class="foot" style="bottom:19px"><p style="transform:translate(0, -34px)">TrustRoom</p><p style="transform:translate(0, -34px)">9</p></div>
+<aside>Why blocks? Every block is prewritten and reviewed by the bank, like this savings goal. Apertus decides which block you get and where it goes, but the figures inside come straight from the bank's systems, computed by code, and Apertus can't touch that connection. So you get the accuracy of a bank page, with the comfort and individuality of an AI.</aside>
+</section>
+<section id="correct" class="withfoot" data-transition="fade">
+<p class="eyebrow">also in the chat</p>
+<h2 style="width:1600px">In the chat too</h2>
+<div style="flex:1"></div>
+<div class="cchat">
+<div class="ask in" style="--i:1;translate:0 79px"><p>Can I afford the Japan trip with my current savings?</p></div>
+<div class="cans in" style="--i:3;translate:0 79px">
+<div class="cline"><p>Yes. You have saved</p><div class="fig"><p class="fade" style="--i:6">CHF 37’566</p></div><p>for the</p><div class="fig"><p class="fade" style="--i:7">CHF 12’000</p></div><p>trip, and</p></div>
+<div class="cline"><div class="fig"><p class="fade" style="--i:8">CHF 25’566</p></div><p>stay on your Sparkonto.</p></div>
+</div>
+</div>
+<div style="flex:1"></div>
+<div class="crules">
+<div class="crule in" style="--i:9"><h3 style="transform:translate(0, 115px)">Known questions</h3><p style="transform:translate(0, 115px)">Exact answers, computed by code.</p></div>
+<div class="crule in" style="--i:10"><h3 style="transform:translate(0, 115px)">Open questions</h3><p style="transform:translate(0, 115px)">Apertus writes the words, the code fills in the figures.</p></div>
+<div class="crule in" style="--i:11"><h3 style="transform:translate(0, 115px)">A figure the model typed?</h3><p style="transform:translate(0, 115px)">Removed before you see it.</p></div>
+</div>
+<div style="flex:1"></div>
+<div class="foot"><p>TrustRoom</p><p>10</p></div>
+<aside>The same rule holds in the chat. This is a real answer from our TrustRoom: Lukas asks if he can afford the Japan trip. Apertus writes the sentence, but the figures in it come straight from the bank's code: CHF 37,566 saved for a CHF 12,000 trip, CHF 25,566 left afterwards. Every figure is a link: hover it and it says what it is, click it and it opens the account or the bookings behind it. Known questions like rent, savings goals, payslips or mortgage interest are answered exactly by code. For open questions Apertus writes the words with placeholders, and the code fills in the figures. And if the model ever types a figure itself, it is removed before the customer sees it.</aside>
+</section>
+<section id="fourth" class="withfoot" data-transition="fade">
+<p class="eyebrow">And the fourth one of us?</p>
+<h2 style="width:1600px">Three of us, three answers. And then a fourth.</h2>
+<div class="fstage">
+<div class="fcard in" style="--i:0"><p class="fquote">“It takes my whole mess of data and tells me what matters. No noise.”</p></div>
+<div class="fcard in" style="--i:1"><p class="fquote">“It knows my plans. I ask how my money fits what I already told it.”</p></div>
+<div class="fcard in" style="--i:2"><p class="fquote">“Every chart I want: trends, extrapolations, how my spending compares.”</p></div>
+<div class="fwrap fragment fpop"><div class="fcard four"><p class="fquote">“I don’t use it. I don’t want these companies having my data.”</p></div><svg aria-label="Speech bubble tail" viewBox="0 0 44 40" width="44" height="40" style="position:absolute; left:52px; top:398px"><path d="M0 0 L44 0 L6 38 Z" fill="#17252B"/></svg></div>
+</div>
+<div style="flex:1"></div>
+<div class="foot"><p>TrustRoom</p><p>11</p></div>
+<aside>Those were our three answers. [Click] But there was a fourth one of us, who said: I don't use it at all. I don't want these companies having my data. And that's a fair point.</aside>
+</section>
+<section id="secure" class="withfoot" data-transition="fade">
+<p class="eyebrow">And the fourth one of us?</p>
+<h2 style="width:1600px">Fair. So nothing leaves without your yes.</h2>
+<div class="fstage" style="gap:80px">
+<div class="fwrap fragment fslide" data-fragment-index="1"><div class="fcard four"><p class="fquote">“I don’t use it. I don’t want these companies having my data.”</p></div><svg aria-label="Speech bubble tail" viewBox="0 0 44 40" width="44" height="40" style="position:absolute; left:52px; top:398px"><path d="M0 0 L44 0 L6 38 Z" fill="#17252B"/></svg></div>
+<div class="gate fragment fgate" data-fragment-index="1">
+<p class="glabel">Before anything leaves the bank</p>
+<h3>Only these words would go out:</h3>
+<p class="gquery">max pillar 3a contribution 2027 Schweiz</p>
+<div class="gbtns"><p class="gbtn yes">Yes, search</p><p class="gbtn">No, thanks</p></div>
+</div>
+</div>
+<div style="flex:1"></div>
+<div class="foot"><p>TrustRoom</p><p>12</p></div>
+<aside>Fair. [Click] And that's where a bank can offer something no chatbot can. The TrustRoom runs on Apertus, a Swiss open model, inside the bank. When a question needs the internet, like the maximum pillar 3a contribution for 2027, it shows you the exact words that would leave the bank, cleaned of anything personal, and waits for your yes. Until then, nothing has left the bank. The rest stays yours too: every sentence it remembers is listed and editable, nothing is used for training, and you can export or delete everything in one click.</aside>
+</section>
+<section id="close" class="dark">
+<p class="eyebrow">Why it wins</p>
+<div style="flex:1"></div>
+<div class="big3">
+<div class="col in" style="--i:1"><p class="n"></p><h2 style="transform:translate(0, -205px)">Made for me</h2><p></p></div>
+<div class="col in" style="--i:2"><p class="n"></p><h2 style="transform:translate(-19px, 0)">Never wrong</h2><p></p></div>
+<div class="col in" style="--i:3"><p class="n"></p><h2 style="transform:translate(27px, 223px)">Secure</h2><p></p></div>
+</div>
+<div style="flex:1"></div>
+<aside>So, three pillars. It fits me: what I need, at my level, nothing more. It is always right: every figure comes from the bank, never from the model. And it stays mine: nothing leaves without my yes. That's the TrustRoom. Thank you.</aside>
+</section>
+</div>
+<div id="bar"></div>
+<div id="notes"></div>
+<div id="hint">→ / Space / click: next &nbsp;·&nbsp; ←: back &nbsp;·&nbsp; F: fullscreen &nbsp;·&nbsp; N: speaker notes</div>
+<script>
+(function () {
+  var deck = document.getElementById('deck');
+  var slides = Array.prototype.slice.call(deck.querySelectorAll(':scope > section'));
+  var bar = document.getElementById('bar');
+  var notes = document.getElementById('notes');
+  var hint = document.getElementById('hint');
+  var cur = -1;
+
+  function fit() {
+    var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    deck.style.transform = 'translate(-50%, -50%) scale(' + s + ')';
+  }
+
+  // Click steps: fragments grouped by data-fragment-index, else by document order.
+  function groups(slide) {
+    var frags = Array.prototype.slice.call(slide.querySelectorAll('.fragment'));
+    var map = {}, keys = [];
+    frags.forEach(function (f, i) {
+      var k = f.hasAttribute('data-fragment-index') ? Number(f.getAttribute('data-fragment-index')) : 1000 + i;
+      if (!(k in map)) { map[k] = []; keys.push(k); }
+      map[k].push(f);
+    });
+    keys.sort(function (a, b) { return a - b; });
+    return keys.map(function (k) { return map[k]; });
+  }
+
+  function restartSvg(slide) {
+    slide.querySelectorAll('svg').forEach(function (svg) {
+      if (svg.setCurrentTime) { try { svg.setCurrentTime(0); } catch (e) {} }
+    });
+  }
+
+  function show(n, opts) {
+    opts = opts || {};
+    if (n < 0 || n >= slides.length || n === cur) return;
+    var prev = slides[cur];
+    var next = slides[n];
+    slides.forEach(function (s) { s.classList.remove('leaving'); });
+    if (prev) {
+      prev.classList.remove('active');
+      prev.classList.add('leaving');
+      setTimeout(function () { prev.classList.remove('leaving'); }, 520);
+    }
+    groups(next).forEach(function (g) {
+      g.forEach(function (f) { f.classList.toggle('visible', !!opts.allSteps); });
+    });
+    next.classList.toggle('instant', !!opts.instant);
+    next.classList.add('active');
+    restartSvg(next);
+    cur = n;
+    bar.style.width = ((n + 1) / slides.length * 100) + '%';
+    if (location.hash !== '#' + (n + 1)) history.replaceState(null, '', '#' + (n + 1));
+    var aside = next.querySelector('aside');
+    notes.innerHTML = '<b>Slide ' + (n + 1) + ' notes:</b> ' + (aside ? aside.innerHTML : '(none)');
+  }
+
+  function forward() {
+    var hidden = groups(slides[cur]).filter(function (g) { return !g[0].classList.contains('visible'); });
+    if (hidden.length) { hidden[0].forEach(function (f) { f.classList.add('visible'); }); return; }
+    show(cur + 1);
+  }
+
+  function back() {
+    var shown = groups(slides[cur]).filter(function (g) { return g[0].classList.contains('visible'); });
+    if (shown.length) { shown[shown.length - 1].forEach(function (f) { f.classList.remove('visible'); }); return; }
+    show(cur - 1, { allSteps: true });
+  }
+
+  function dismissHint() { hint.classList.add('gone'); }
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (k === 'ArrowRight' || k === 'ArrowDown' || k === ' ' || k === 'PageDown' || k === 'Enter') { e.preventDefault(); forward(); }
+    else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace') { e.preventDefault(); back(); }
+    else if (k === 'Home') show(0);
+    else if (k === 'End') show(slides.length - 1, { allSteps: true });
+    else if (k === 'n' || k === 'N') notes.classList.toggle('on');
+    else if (k === 'f' || k === 'F') {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+      else document.exitFullscreen && document.exitFullscreen();
+    }
+    dismissHint();
+  });
+
+  document.addEventListener('click', function (e) {
+    if (notes.contains(e.target)) return;
+    if (e.clientX < window.innerWidth / 3) back(); else forward();
+    dismissHint();
+  });
+
+  var tx = null, ty = null;
+  document.addEventListener('touchstart', function (e) { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (tx === null) return;
+    var dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { (dx < 0 ? forward : back)(); e.preventDefault(); }
+    tx = ty = null;
+  });
+
+  window.addEventListener('resize', fit);
+  fit();
+  var start = parseInt((location.hash || '').slice(1), 10);
+  show(start >= 1 && start <= slides.length ? start - 1 : 0, { instant: true });
+  setTimeout(dismissHint, 6000);
+})();
+</script>
+</body>
+</html>
