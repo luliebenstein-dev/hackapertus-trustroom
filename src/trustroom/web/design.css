@@ -756,3 +756,10 @@ body.animate-in .mh-tl-bar { transform-origin: left center; animation: tr-bar-x 
 mark.fig.linked { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-decoration-color: color-mix(in srgb, var(--primary) 55%, transparent);
   text-underline-offset: 3px; transition: background-color 0.15s; }
 mark.fig.linked:hover, mark.fig.linked:focus-visible { background: color-mix(in srgb, var(--primary) 16%, transparent); outline: none; }
+/* The tab row when it doesn't fit: tools as icons first, then tighter tabs (main.js fitNav) */
+.room-nav.tight .nav-tools .nav-label { display: none; }
+.room-nav.tight .nav-tools .nav-tab { padding-left: 9px; padding-right: 9px; }
+.room-nav.tight { gap: 12px; }
+.room-nav.tighter .nav-tab { padding: 10px 8px 12px; font-size: 13.5px; gap: 6px; }
+.room-nav.tighter .nav-group:not(.nav-tools) .nav-tab .ic { display: none; }
+.room-nav.tighter .nav-art { display: none; }
