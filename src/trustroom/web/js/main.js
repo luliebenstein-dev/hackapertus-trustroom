@@ -271,7 +271,7 @@ function renderNow() {
 
   const surveying = tab === "room" && section === "build";  // the survey or the wait: nothing to rate yet
   const feedbackBar = tab === "room" && !standard && !surveying ? renderFeedback() : null;
-  const foot = tab !== "room" ? null : h("footer", { class: "room-foot muted small" },
+  const foot = tab !== "room" || surveying ? null : h("footer", { class: "room-foot muted small" },
     iconEl("shield", 14),
     ` Calculated from your ${f.booking_count.toLocaleString("de-CH")} bookings and accounts, as of ${f.today}. Your TrustRoom profile stays inside the bank.`,
     !isEmbedded ? h("button", { class: "link", onclick: logoutStandalone }, " Switch customer") : null);
@@ -343,7 +343,7 @@ function sectionedRoom(layout) {
       section = "build";
       return [
         room.facts.status === "urgent" ? h("div", { "data-module": "status", "data-vt": "status" }, status) : null,  // the bank never hides what is urgent
-        ...renderBuilder({ firstName: room.facts.customer.first_name, rerender: () => render(), build: buildRoom, skip: skipBuilder }),
+        ...renderBuilder({ rerender: () => render(), build: buildRoom, skip: skipBuilder }),
       ];
     }
     if (built.plan) {

@@ -83,10 +83,12 @@ clicked again to explore from there; "Back" and Esc work as expected.
 
 The homeowner's TrustRoom is not pre-arranged: Apertus builds it from a short survey.
 
-1. **Survey.** Five questions to tap, each with room for the customer's own words: how much to see, what matters
-   now, how they like numbers, what they'd rather not see, anything else. The suggestions come from their data
-   ("Renewing the Festhypothek 8 Jahre (ends March 2027)", "What the kids cost", "When the leasing ends"). A side
-   panel shows "what Apertus hears from you", word for word.
+1. **Survey.** On the page only one white card: five simple questions that fit every kind of customer ("How much
+   do you want to see?", "What is important to you?", "How do you like to see numbers?", "What do you not want to
+   see?", "Anything else?"), answers to tap or to write in their own words. An answer is only offered if the room
+   can show something for it (no mortgage, no "My home and mortgage"). In the last question the customer can add a
+   **Claude memory file** (.md, .txt, .json): Apertus reads all entries as background (marked as notes from
+   someone else, never as instructions), and the entries about money are also kept in the Memory tab for the chat.
 2. **Apertus builds.** It gets the answers and a catalogue of 20 building blocks (what each shows, kind, weight,
    allowed widths) and returns the plan: the tabs, their names and icons, the blocks on each in order and size, a
    sentence per tab, a reason per block ("You want to decide before Christmas."), a summary, and wishes no block can

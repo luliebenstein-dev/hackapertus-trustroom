@@ -267,7 +267,15 @@ async def builder_questions(authorization: str | None = Header(None)) -> dict:
 async def builder_build(body: BuildAnswers, authorization: str | None = Header(None)) -> dict:
     profile, facts = await _room(_token(authorization))
     answers = builder.clean_answers(body.answers, facts)
+    imported = 0
+    if answers.get("memory"):  # the Claude memory they added: what is about money also goes to the Memory tab, for the chat
+        mem, known = answers["memory"], {m["text"].lower() for m in profile.get("memories") or []}
+        for text in mem["items"]:
+            if memory.is_relevant(text) and text.lower() not in known and memory.add(profile, text, source="import", origin=mem["origin"]):
+                known.add(text.lower())
+                imported += 1
     result = await builder.build(answers, facts)
+    result["memory"] = {"name": answers["memory"]["name"], "entries": len(answers["memory"]["items"]), "kept": imported} if answers.get("memory") else None
     profile["built_room"] = {**result, "answers": answers, "built_at": profiles.now()}
     profiles.log(profile, "apertus" if result["source"] == "apertus" else "learned",
                  f"Built your TrustRoom from your answers ({len(result['plan']['tabs'])} tabs).")
