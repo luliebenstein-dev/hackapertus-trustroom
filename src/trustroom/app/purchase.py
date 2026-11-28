@@ -128,17 +128,17 @@ def product_of(query: str | None, question: str) -> str | None:
 # The product, straight from the question (no model needed): "Was kostet ein BMW X5?", "wie viel ein Porsche Panamera
 # kostet", "Kann ich mir einen Porsche Macan leisten?", "How much is a Rolex Submariner?", "auf eine Vespa sparen".
 _PRODUCT_PATTERNS = [
-    r"\b(?:was|wie ?viel|wieviel)\s+kostet\s+(?:denn\s+|eigentlich\s+|so\s+)?(?:ein|eine|einen|der|die|das|den)?\s*(?P<p>.+)",
-    r"\bwie ?viel\s+(?:ein|eine|einen|der|die|das|den)\s+(?P<p>.+?)\s+kostet\b",
-    r"\b(?:preis|neupreis|price)\s+(?:von|für|eines|einer|of|for)?\s*(?:ein|eine|einen|der|die|das|dem|den|a|an|the)?\s*(?P<p>.+)",
-    r"\b(?:kann ich mir|leisten kann ich mir)\s+(?:ein|eine|einen|den|die|das)\s+(?P<p>.+?)\s+leisten\b",
-    r"\b(?:can i afford|could i afford|afford)\s+(?:a|an|the)?\s*(?P<p>.+)",
-    r"\bhow much (?:is|are|does|do|would)\s+(?:a|an|the)?\s*(?P<p>.+?)(?:\s+cost)?\b(?=[?.!,]|$|\s+and\b)",
-    r"\b(?:auf|für)\s+(?:ein|eine|einen|den|die|das)\s+(?P<p>.+?)\s+(?:zu\s+)?spar\w*",
+    r"\b(?:was|wie ?viel|wieviel)\s+kostet\s+(?:denn\s+|eigentlich\s+|so\s+)?(?:(?:einen|eine|ein|der|die|das|den|dem)\s+)?(?P<p>.+)",
+    r"\bwie ?viel\s+(?:einen|eine|ein|der|die|das|den)\s+(?P<p>.+?)\s+kostet\b",
+    r"\b(?:preis|neupreis|price)\s+(?:(?:von|für|eines|einer|of|for)\s+)?(?:(?:einen|eine|ein|der|die|das|dem|den|an|a|the)\s+)?(?P<p>.+)",
+    r"\b(?:kann ich mir|leisten kann ich mir)\s+(?:einen|eine|ein|den|die|das)\s+(?P<p>.+?)\s+leisten\b",
+    r"\b(?:can i afford|could i afford|afford)\s+(?:(?:an|a|the)\s+)?(?P<p>.+)",
+    r"\bhow much (?:is|are|does|do|would)\s+(?:(?:an|a|the)\s+)?(?P<p>.+?)(?:\s+cost)?\b(?=[?.!,]|$|\s+and\b)",
+    r"\b(?:auf|für)\s+(?:einen|eine|ein|den|die|das)\s+(?P<p>.+?)\s+(?:zu\s+)?spar\w*",
     r"\bsave (?:up )?for\s+(?:a|an|the)\s+(?P<p>.+)",
-    r"\b(?:ich will|ich möchte|i want)\s+(?:mir\s+)?(?:ein|eine|einen|a|an)\s+(?P<p>.+?)\s+(?:kaufen|buy|haben)\b",
+    r"\b(?:ich will|ich möchte|i want)\s+(?:mir\s+)?(?:einen|eine|ein|an|a)\s+(?P<p>.+?)\s+(?:kaufen|buy|haben)\b",
     r"^\s*(?:ich\s+(?:will|möchte|moechte|hätte gerne?|haette gerne?|wünsche mir|wuensche mir|brauche)|i\s+(?:want|would like|'d like|need))"
-    r"\s+(?:mir\s+)?(?:(?:jetzt|unbedingt|gern|gerne|endlich|so)\s+)*(?:ein|eine|einen|a|an)\s+(?P<p>.+)",
+    r"\s+(?:mir\s+)?(?:(?:jetzt|unbedingt|gern|gerne|endlich|so)\s+)*(?:einen|eine|ein|an|a)\s+(?P<p>.+)",
 ]
 _PRODUCT_END = re.compile(r"\s*(?:[?!.,;]|\b(?:und|oder|ob|wenn|kostet|kosten|leisten|in der schweiz|neu|gebraucht|ungefähr|"
                           r"etwa|aktuell|heute|jetzt|cost|costs|and|or|if|in switzerland|new|used|today|now|für mich|for me|bitte|please)\b).*$", re.I)
@@ -220,6 +220,8 @@ def extract(product: str, results: list[dict], min_value: float = 20) -> list[di
     """CHF prices of the product from search results, each with its sentence, source and kind (new / used / ?).
     min_value: 20 for a thing to buy; lower for the price of one when the goal is a count ("10000 Bigmacs")."""
     need = _tokens(product)
+    if SERVICE.search(product):  # "Zweiwöchige Japanreise": pages name the trip, rarely its length; the trip word must be there
+        need = [t for t in need if SERVICE.search(t)] or need[-1:]
     maker_words = [w for w in need if not w.isdigit()]
     found, seen = [], set()
     for r in results:
@@ -250,7 +252,15 @@ def extract(product: str, results: list[dict], min_value: float = 20) -> list[di
     return found
 
 
+SERVICE = re.compile(r"reise|trip|travel|ferien|urlaub|vacation|holiday|flug|flight|hotel|kreuzfahrt|cruise|kurs\b|course|"
+                     r"ausbildung|studium|hochzeit|wedding|umzug|renovation|behandlung|operation|zahnspange|führerschein|"
+                     r"fahrstunde|mitgliedschaft|membership|abo\b|konzert|ticket|festival|sprachaufenthalt|retreat", re.I)
+
+
 def _queries(product: str) -> list[str]:
+    if SERVICE.search(product):  # a trip, a course, a wedding: what it costs and what is offered, not a new price or a shop
+        return [f"{product} Preis Schweiz", f"{product} Kosten", f"{product} ab CHF", f"{product} Angebot CHF",
+                f"{product} Kosten pro Person"]
     return [f"{product} Preis Schweiz", f"{product} ab CHF", f"{product} Neupreis CHF", f"{product} Preis ab CHF neu",
             f"{product} kaufen CHF"]
 
@@ -414,7 +424,8 @@ async def answer(question: str, facts: dict, profile: dict, approved: str | None
     other = sorted([p for p in prices if p["kind"] == "?"], key=lambda p: p["value"])
     anchor = pick_anchor(prices)
     price = anchor["value"]
-    label = {"new": T("neu ab", "new from"), "?": T("im Handel um", "in shops around"), "used": T("gebraucht ab", "used from")}[anchor["kind"]]
+    label = {"new": T("neu ab", "new from"), "?": T("Angebote um", "offers around") if SERVICE.search(product) else T("im Handel um", "in shops around"),
+             "used": T("gebraucht ab", "used from")}[anchor["kind"]]
     used_from = used[0] if used and anchor["kind"] == "new" else None
     # The cheaper way: a real listed second-hand price, the lowest that is still sensible (>= 25% of new).
     cheaper = [p for p in used + other if 0.25 * price <= p["value"] < 0.75 * price] if anchor["kind"] == "new" else []
