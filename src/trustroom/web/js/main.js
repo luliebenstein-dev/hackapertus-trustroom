@@ -14,6 +14,7 @@ import { closeComposition, composeAttr, composeTarget, initComposer, openComposi
 import { addWidget, connect, isEmbedded, logoutStandalone, navigate, standaloneLogin } from "./host.js";
 import { animateIn, countUp, nameMorphs, transition } from "./motion.js";
 import { analystSections, renderAnalyst } from "./analyst.js";
+import { homeSections, isHomeowner, renderHome } from "./homeowner.js";
 import { renderMemory } from "./memory.js";
 import { renderPay, resetPay } from "./pay.js";
 import { MODULES } from "./modules.js";
@@ -268,7 +269,8 @@ function renderNav(layout) {
   const personal = !standard;
   const simple = !standard && layout.mode === "simple";
   const analyst = personal && layout.mode === "detailed";  // the analyst's desks (analyst.js)
-  const sections = simple ? [{ id: "overview", label: "Today" }] : analyst ? analystSections(room.facts)
+  const home = personal && !simple && isHomeowner(room.facts);  // the homeowner's desks (homeowner.js)
+  const sections = simple ? [{ id: "overview", label: "Today" }] : home ? homeSections() : analyst ? analystSections(room.facts)
     : (layout.sections?.length ? layout.sections : [{ id: "overview", label: "Overview" }]);
   const item = (label, on, onclick, lead) => h("button", { class: `nav-tab ${on ? "on" : ""}`, type: "button", "aria-current": on ? "page" : null,
     "aria-label": label, title: label, onclick }, lead, h("span", { class: "nav-label" }, label),
@@ -291,17 +293,26 @@ function sectionedRoom(layout) {
   const personal = !standard;
   const sections = layout.sections || [{ id: "overview", label: "Overview" }];
   const status = MODULES.status(moduleCtx()).body;
+  const deskCtx = {
+    facts: room.facts, nav: navigate,
+    card: (id, size) => { const m = layout.modules.find((x) => x.id === id); return m ? card({ ...m, size }, { personal }) : null; },
+    go: (id) => { section = id; render(); window.scrollTo(0, 0); },
+    rerender: () => render(),
+  };
+  if (personal && isHomeowner(room.facts)) {
+    if (!homeSections().some((s) => s.id === section)) section = "overview";
+    return [
+      h("div", { id: "suggestions" }, renderSuggestions(layout.suggestions)),
+      h("div", { "data-module": "status", "data-vt": "status" }, status),
+      ...renderHome(section, deskCtx),
+    ];
+  }
   if (personal && layout.mode === "detailed") {
     if (!analystSections(room.facts).some((s) => s.id === section)) section = "overview";
     return [
       h("div", { id: "suggestions" }, renderSuggestions(layout.suggestions)),
       h("div", { "data-module": "status", "data-vt": "status" }, status),
-      ...renderAnalyst(section, {
-        facts: room.facts, nav: navigate,
-        card: (id, size) => { const m = layout.modules.find((x) => x.id === id); return m ? card({ ...m, size }, { personal }) : null; },
-        go: (id) => { section = id; render(); window.scrollTo(0, 0); },
-        rerender: () => render(),
-      }),
+      ...renderAnalyst(section, deskCtx),
     ];
   }
   if (!sections.some((s) => s.id === section)) section = "overview";

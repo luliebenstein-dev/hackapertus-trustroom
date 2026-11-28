@@ -1,8 +1,9 @@
-"""Set up the three demo personas through the real onboarding API, as each customer would answer the questions.
+"""Set up the four demo personas through the real onboarding API, as each customer would answer the questions.
 
     Daniela: getting through the month, simple and calm      -> simple view
     Lukas:   loves data and charts, knows the terms           -> detailed view, charts first
     Jana:    career starter, saving for a Tesla Model Y       -> balanced view around her goal
+    Marco:   homeowner, a mortgage tranche to renew           -> the homeowner's desks around that decision
 
 Run with the stack up (starter/ and src/):  python3 src/trustroom/scripts/demo_personas.py
 It starts each profile over, so usage the TrustRoom learned from earlier clicks is gone. The TrustRoom keeps learning
@@ -21,6 +22,7 @@ answers = {
     "daniela": {"depth": "ok", "literacy": "low", "time": "low", "losses": "stress", "focus": ["month"], "contact": "on_demand", "consent": True},
     "lukas": {"depth": "all", "literacy": "high", "time": "high", "losses": "all", "focus": ["invest", "spending"], "contact": "weekly", "consent": True},
     "jana": {"depth": "overview", "literacy": "mid", "time": "mid", "losses": "calm", "focus": ["goal", "spending"], "contact": "weekly", "consent": True},
+    "marco": {"depth": "overview", "literacy": "mid", "time": "mid", "losses": "calm", "focus": ["mortgage", "month"], "contact": "weekly", "consent": True},
 }
 for u, a in answers.items():
     t = token(u)
