@@ -89,6 +89,14 @@ class RecogniseTest(unittest.TestCase):
         self.assertIsNone(p.product_of(None, q))
 
 
+class TextRepairTest(unittest.TestCase):
+    def test_wrongly_decoded_snippets_are_repaired(self):
+        # live: quotes in the chat read "MÃ¶glichkeit" and "Â·"
+        self.assertEqual(p.websearch.fix_text("Leasing bietet eine MÃ¶glichkeit, ein Auto zu nutzen"), "Leasing bietet eine Möglichkeit, ein Auto zu nutzen")
+        self.assertEqual(p.websearch.fix_text("Â· In diesem Artikel erfahren Sie alles Ã¼ber Leasing"), "· In diesem Artikel erfahren Sie alles über Leasing")
+        self.assertEqual(p.websearch.fix_text("Die Ratenhöhe hängt ab"), "Die Ratenhöhe hängt ab")  # fine text stays
+
+
 class GoalAccountTest(unittest.TestCase):
     def test_never_a_childs_account_nor_the_emergency_fund(self):
         # live: Daniela's goal counted her daughter's "nicht antasten" account

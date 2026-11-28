@@ -191,8 +191,9 @@ async def _search_all(query: str) -> list[dict]:
     except Exception as error:  # noqa: BLE001 - no prices is a safe answer
         print(f"price search failed: {error}", flush=True)
         return []
-    out = [{"url": i.get("url") or "", "title": " ".join((i.get("title") or "").split()),
-            "text": " ".join((i.get("content") or "").split())} for i in items if (i.get("url") or "").startswith("https://")]
+    out = [{"url": i.get("url") or "", "title": websearch.fix_text(" ".join((i.get("title") or "").split())),
+            "text": websearch.fix_text(" ".join((i.get("content") or "").split()))}
+           for i in items if (i.get("url") or "").startswith("https://")]
     if out:
         _cache[query] = (time.time(), out)
     return out

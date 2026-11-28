@@ -45,7 +45,10 @@ VERBS = (r"überweis\w*|ueberweis\w*|schick\w*|send\w*|transfer\w*|zahl\w*|bezah
 VERB = re.compile(r"\b(" + VERBS + r")\b", re.I)
 PAST = re.compile(r"\b(did|has|have|was|were|arrived|angekommen|ist .* (an|ein)gegangen|hat .* bezahlt|wann|when|"
                   r"how (do|can) i|wie (kann|mache|geht))\b", re.I)
-IBAN = re.compile(r"\b([A-Z]{2}\d{2}(?:[ ]?[0-9A-Z]{1,4}){3,8})\b", re.I)
+# Capitals only: with lowercase allowed, "DE89 3704 0044 0532 0130 00 for the customs fee" read "for" and "the" as part
+# of the IBAN (in German "für" stopped it by chance). A lowercase IBAN is written in capitals before it is read.
+IBAN = re.compile(r"\b([A-Z]{2}\d{2}(?:[ ]?[0-9A-Z]{1,4}){3,8})\b")
+_IBAN_LOWER = re.compile(r"\b[a-z]{2}\d{2}(?:[ ]?[0-9a-z]{1,4}){3,8}\b")
 _CUR = r"(?:chf|fr\.?|franken|francs?|sfr\.?)"
 AMOUNT = re.compile(r"(?:" + _CUR + r"\s*(\d[\d'’]*(?:[.,]\d{1,2})?))|(?:(\d[\d'’]*(?:[.,]\d{1,2})?)\s*(?:" + _CUR
                     + r"|\.-|\.–|-\.?))|(?<![\w.,'’])(\d{1,3}(?:['’]\d{3})+|\d+)(?:[.,](\d{1,2}))?(?![\w'’%])", re.I)
@@ -68,11 +71,19 @@ _NOT_A_TRANSFER = re.compile(r"\b(widget\w*|dashboard\w*|kachel\w*|liste\w*|list
 _SURELY_A_TRANSFER = re.compile(r"\b(überweis\w*|ueberweis\w*|send money|geld schick\w*|wire)\b", re.I)
 
 
+# A question about money, not an order: "What is the maximum I can pay into pillar 3a?", "Wie viel kann ich überweisen?".
+# "Can you send CHF 50 to Max?" stays an order (it doesn't start with a question word).
+_QUESTION = re.compile(r"^\s*(?:what|what's|how|when|why|where|which|who|is|are|does|do|should|wie|was|wann|warum|wieso|weshalb|"
+                       r"wo|welche\w*|wer|ist|sind|soll|sollte|lohnt)\b", re.I)
+
+
 def is_request(text: str) -> bool:
     """A request to send money now (not a question about one that was sent, not 'how does a transfer work')."""
     if not text or not VERB.search(text) or PAST.search(text):
         return False
     if _NOT_A_TRANSFER.search(text) and not _SURELY_A_TRANSFER.search(text):
+        return False
+    if _QUESTION.search(text) and not IBAN.search(text):  # "What is the maximum I can pay into pillar 3a?" is a question
         return False
     t = IBAN.sub(" ", text)
     return bool(IBAN.search(text) or AMOUNT.search(t) or re.search(r"\b(überweis|ueberweis|transfer|send money|geld schick)", text, re.I))
@@ -130,6 +141,7 @@ def _clean_name(name: str | None) -> str | None:
 def parse(text: str) -> dict:
     """What the rules can read from one sentence: {amount, iban, name, message, from_hint}; missing fields are None."""
     text = (text or "").strip()
+    text = _IBAN_LOWER.sub(lambda m: m.group(0).upper() if valid_iban(m.group(0)) else m.group(0), text)  # "ch93 0076 …"
     iban = IBAN.search(text)
     rest = IBAN.sub(" ", text)
     msg = MESSAGE.search(rest)

@@ -238,6 +238,24 @@ def _trusted(url: str) -> bool:
     return any(host == t or host.endswith("." + t) for t in TRUSTED)
 
 
+_MOJIBAKE = re.compile(r"Ã[\x80-\xbfÀ-ÿ]|Â[\x80-\xbf·°«»©®±´µ¶¹º¼½¾\xa0]|â€")
+
+
+def fix_text(text: str) -> str:
+    """Repair text some search engines decode wrongly: "MÃ¶glichkeit" -> "Möglichkeit", "Â·" -> "·". Live, such
+    snippets were shown to the customer as quotes. Text that is fine is returned unchanged."""
+    if not text or not _MOJIBAKE.search(text):
+        return text
+    for codec in ("cp1252", "latin-1"):
+        try:
+            fixed = text.encode(codec).decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            continue
+        if not _MOJIBAKE.search(fixed):
+            return fixed
+    return text
+
+
 async def search(query: str, language: str = "en") -> list[dict]:
     """Up to MAX_RESULTS results [{n, title, url, domain, snippet}], official sources first. [] on any problem."""
     if not ENABLED or not query:
@@ -245,7 +263,7 @@ async def search(query: str, language: str = "en") -> list[dict]:
     key = (query.lower(), language)
     hit = _cache.get(key)
     if hit and time.time() - hit[0] < CACHE_SECONDS:
-        return hit[1]
+        return [{**p, "title": fix_text(p.get("title", "")), "snippet": fix_text(p.get("snippet", ""))} for p in hit[1]]
     try:
         async with httpx.AsyncClient(timeout=8) as client:
             r = await client.get(f"{SEARCH_URL}/search", params={"q": query, "format": "json", "language": language,
@@ -257,12 +275,12 @@ async def search(query: str, language: str = "en") -> list[dict]:
         return []
     seen, picked = set(), []
     for item in sorted(items, key=lambda x: not _trusted(x.get("url", ""))):  # stable: engine order otherwise
-        url, snippet = item.get("url") or "", " ".join((item.get("content") or "").split())
+        url, snippet = item.get("url") or "", fix_text(" ".join((item.get("content") or "").split()))
         domain = _domain(url)
         if not url.startswith("https://") or not snippet or domain in seen:
             continue
         seen.add(domain)
-        picked.append({"title": " ".join((item.get("title") or domain).split())[:120], "url": url, "domain": domain,
+        picked.append({"title": fix_text(" ".join((item.get("title") or domain).split()))[:120], "url": url, "domain": domain,
                        "snippet": snippet[:420]})
         if len(picked) == MAX_RESULTS:
             break

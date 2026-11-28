@@ -36,6 +36,12 @@ def kinds(result):
 
 
 class ReadingTest(unittest.TestCase):
+    def test_english_sentence_iban_ends_where_it_ends(self):
+        # live: "for the" were read as part of the IBAN, which then was invalid
+        got = t.parse(f"Please pay 2500 to Kevin Brown {IBAN_DE} for the customs fee")
+        self.assertEqual((got["iban"], got["name"], got["amount"], got["message"]), (IBAN_DE, "Kevin Brown", 2500.0, "the customs fee"))
+        self.assertEqual(t.parse("send 50 to Max Muster ch93 0076 2011 6238 5295 7")["iban"], IBAN_OK)  # typed in lowercase
+
     def test_full_sentence_german(self):
         got = t.parse(f"Überweise CHF 50 an Max Muster, {IBAN_OK} für die Konzerttickets")
         self.assertEqual((got["amount"], got["name"], got["iban"], got["message"]), (50.0, "Max Muster", IBAN_OK, "die Konzerttickets"))
@@ -58,6 +64,9 @@ class ReadingTest(unittest.TestCase):
         self.assertFalse(t.is_request("Did my transfer to Sunrise arrive?"))
         self.assertFalse(t.is_request("Ich will auf einen Porsche GT3 RS sparen"))
         self.assertFalse(t.is_request("Where did my money go last month?"))
+        self.assertFalse(t.is_request("What is the maximum I can pay into pillar 3a in 2026?"))  # live: became a transfer
+        self.assertFalse(t.is_request("Wie viel kann ich maximal in die Säule 3a einzahlen?"))
+        self.assertTrue(t.is_request("Can you send CHF 50 to Max Muster?"))
 
     def test_iban(self):
         self.assertTrue(t.valid_iban(IBAN_OK))
