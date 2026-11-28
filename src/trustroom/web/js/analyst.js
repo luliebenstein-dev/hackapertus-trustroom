@@ -70,8 +70,11 @@ export function panel(title, body, { sub, tools, span = 12, module, foot } = {})
     foot ? h("div", { class: "az-foot" }, foot) : null);
 }
 
-export function stat({ label, value, sub, spark, color, change, tone }) {
-  return h("div", { class: `az-stat${tone ? ` tone-${tone}` : ""}` },
+export function stat({ label, value, sub, spark, color, change, tone, go }) {
+  // a div, not a button, so the sparkline can measure its width; keyboard works through role and Enter
+  return h("div", { class: `az-stat${tone ? ` tone-${tone}` : ""}${go ? " az-go" : ""}`, role: go ? "button" : null, tabindex: go ? "0" : null,
+    onclick: go || null, onkeydown: go ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } } : null,
+    title: go ? "Open the details" : null },
     h("div", { class: "az-stat-top" }, h("span", { class: "az-stat-label" }, label), change),
     h("div", { class: "az-stat-value" }, value),
     sub ? h("div", { class: "az-stat-sub" }, sub) : null,
@@ -229,40 +232,32 @@ function cockpit(ctx) {
   const classes = f.asset_classes || Object.keys(CLASS_COLORS);
   const series = p?.series?.slice(-(cur.length + 1)) || [];
   return [
+    // The cockpit: one headline per desk, each opening its desk; the charts live on the desks (each shown once).
     stats(
-      stat({ label: "Net worth", value: chf(last.total, { round: true }), change: delta(last.total, first.total),
+      stat({ label: "Net worth", value: chf(last.total, { round: true }), change: delta(last.total, first.total), go: () => ctx.go("wealth"),
         sub: `${chf(last.total - first.total, { round: true, sign: true })} since ${month(first.month, { long: true, year: true })}`, spark: hist.map((x) => x.total) }),
-      stat({ label: "Cash & savings", value: chf(last["Cash & savings"], { round: true }), change: delta(last["Cash & savings"], first["Cash & savings"]),
+      stat({ label: "Cash & savings", value: chf(last["Cash & savings"], { round: true }), change: delta(last["Cash & savings"], first["Cash & savings"]), go: () => ctx.go("wealth"),
         sub: `${pctTxt(last["Cash & savings"] / last.total, 0)} of your net worth`, spark: hist.map((x) => x["Cash & savings"]), color: CLASS_COLORS["Cash & savings"] }),
-      stat({ label: "Pillar 3a", value: chf(last["Pillar 3a"], { round: true }), change: delta(last["Pillar 3a"], first["Pillar 3a"]),
+      stat({ label: "Pillar 3a", value: chf(last["Pillar 3a"], { round: true }), change: delta(last["Pillar 3a"], first["Pillar 3a"]), go: () => ctx.go("wealth"),
         sub: `${chf(f.kpis.pillar3a_in_12m, { round: true })} paid in over 12 months`, spark: hist.map((x) => x["Pillar 3a"]), color: "#5E9483" }),
-      p ? stat({ label: "Portfolio", value: chf(p.value, { round: true }),
+      p ? stat({ label: "Portfolio", value: chf(p.value, { round: true }), go: () => ctx.go("portfolio"),
         change: h("span", { class: `az-delta ${p.performance_1y_pct < 0 ? "bad" : "good"}`, title: "Performance over 12 months, without your deposits" }, `${p.performance_1y_pct < 0 ? "▼" : "▲"} ${Math.abs(p.performance_1y_pct).toFixed(1)}% 1y`),
         sub: `${chf(p.gain, { round: true, sign: true })} over the cost of all purchases`, spark: series.map((x) => x.value), color: CLASS_COLORS.Investments }) : null,
-      stat({ label: "Savings rate", value: pctTxt(rate(cur)), change: prev ? delta(rate(cur), rate(prev), { points: true }) : null,
+      stat({ label: "Savings rate", value: pctTxt(rate(cur)), change: prev ? delta(rate(cur), rate(prev), { points: true }) : null, go: () => ctx.go("cashflow"),
         sub: `${chf(sum(cur, (m) => m.net), { round: true, sign: true })} kept in ${cur.length} months`, spark: cur.map((m) => m.savings_rate) }),
-      stat({ label: "Spending a month", value: chf(avg(cur, (m) => m.spending), { round: true }), change: prev ? delta(avg(cur, (m) => m.spending), avg(prev, (m) => m.spending), { goodUp: false }) : null,
+      stat({ label: "Spending a month", value: chf(avg(cur, (m) => m.spending), { round: true }), go: () => ctx.go("spending"),
+        change: prev ? delta(avg(cur, (m) => m.spending), avg(prev, (m) => m.spending), { goodUp: false }) : null,
         sub: `average over ${cur.length} months`, spark: cur.map((m) => m.spending), color: IN_OUT.out }),
     ),
-    panel("Net worth", h("div", {},
-      lineChart({ labels: hist.map((x) => month(x.month, { year: true })), stacked: true, height: 270, tipFmt: (v) => chf(v, { round: true }),
-        series: classes.map((c) => ({ name: c, color: CLASS_COLORS[c], values: hist.map((x) => x[c]) })) }),
-      legend(classes.map((c) => [c, CLASS_COLORS[c]]))),
-    { span: 8, module: "networth", sub: "Balances at each month end; the last point is today." }),
+    ctx.card("actions", 6),
+    ctx.card("money_left", 6),
+    ctx.card("upcoming", 8),
     panel("Where it sits", h("div", { class: "az-mix" },
       donut({ items: classes.map((c) => ({ label: c, value: last[c], color: CLASS_COLORS[c] })), size: 150, fmt: (v) => chf(v, { round: true }), center: short2(last.total) }),
       h("div", { class: "az-mix-rows" }, classes.map((c) => h("div", { class: "az-mix-row" },
         h("span", {}, h("i", { class: "sw", style: { background: CLASS_COLORS[c] } }), c),
-        h("b", { class: "num" }, chf(last[c], { round: true })),
-        delta(last[c], first[c]) || h("span"))))),
-    { span: 4, module: "allocation", sub: `Change since ${month(first.month, { long: true, year: true })}` }),
-    panel("Money in and out", h("div", {},
-      flowChart({ ms: cur, selected: null, onPick: (i) => { state.month = cur[i].month; ctx.go("cashflow"); }, height: 230 }),
-      legend([["In", IN_OUT.in], ["Out", IN_OUT.out], ["Kept", "#17252B", "line"]])),
-    { span: 8, module: "cashflow", sub: "Click a month to take it apart on the Cash flow desk." }),
-    ctx.card("actions", 4),
-    ctx.card("upcoming", 8),
-    ctx.card("money_left", 4),
+        h("b", { class: "num" }, pctTxt(last[c] / last.total, 0)))))),  // the amounts are in the tiles above
+    { span: 4, module: "allocation", sub: "Shares of your net worth today" }),
   ];
 }
 
@@ -281,8 +276,8 @@ function cashflowDesk(ctx) {
       stat({ label: "Money out", value: chf(sum(cur, (x) => x.spending), { round: true }), change: prev ? delta(sum(cur, (x) => x.spending), sum(prev, (x) => x.spending), { goodUp: false }) : null,
         sub: `${chf(avg(cur, (x) => x.spending), { round: true })} a month`, spark: cur.map((x) => x.spending), color: IN_OUT.out }),
       stat({ label: "Kept", value: chf(sum(cur, (x) => x.net), { round: true, sign: true }), change: prev ? delta(sum(cur, (x) => x.net), sum(prev, (x) => x.net)) : null,
-        sub: `${cur.filter((x) => x.net >= 0).length} of ${cur.length} months in the plus`, spark: cur.map((x) => x.net) }),
-      stat({ label: "Savings rate", value: pctTxt(rate(cur)), change: prev ? delta(rate(cur), rate(prev), { points: true }) : null, sub: "kept ÷ money in, over the period" }),
+        sub: `${chf(avg(cur, (x) => x.net), { round: true, sign: true })} a month`, spark: cur.map((x) => x.net) }),
+      stat({ label: "Months in the plus", value: `${cur.filter((x) => x.net >= 0).length} of ${cur.length}`, sub: "more came in than went out" }),
       stat({ label: "Best month", value: chf(best.net, { round: true, sign: true }), sub: monthLong(best.month), tone: "good" }),
       stat({ label: "Weakest month", value: chf(worst.net, { round: true, sign: true }), sub: monthLong(worst.month), tone: worst.net < 0 ? "bad" : null }),
     ),
@@ -296,13 +291,12 @@ function cashflowDesk(ctx) {
         h("button", { class: "icon-btn small", type: "button", title: "Previous month", "aria-label": "Previous month", disabled: sel === 0 ? true : null, onclick: () => { state.month = cur[sel - 1].month; ctx.rerender(); }, html: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6L9 12l5.5 6"/></svg>' }),
         h("button", { class: "icon-btn small", type: "button", title: "Next month", "aria-label": "Next month", disabled: sel === cur.length - 1 ? true : null, onclick: () => { state.month = cur[sel + 1].month; ctx.rerender(); }, html: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6L15 12l-5.5 6"/></svg>' })),
       foot: h("button", { class: "trace", type: "button", onclick: () => ctx.nav(m.movements_path) }, iconEl("list", 14), `Payments in ${monthLong(m.month)}`) }),
-    ctx.card("money_left", 5),
     panel("Savings rate", h("div", {},
       lineChart({ labels: cur.map((x) => month(x.month, { year: true })), height: 220, minZero: true, fmt: (v) => `${Math.round(v)}%`, tipFmt: (v) => `${v.toFixed(1)}%`,
         series: [{ name: "Each month", color: PALETTE[2], values: cur.map((x) => x.savings_rate * 100), area: true },
           { name: "Over the last 12 months", color: "#17252B", dashed: true, values: rolling }] }),
       legend([["Each month", PALETTE[2]], ["Over the last 12 months", "#17252B", "dash"]])),
-    { module: "cashflow", sub: "Below zero: more went out than came in that month." }),
+    { span: 5, module: "cashflow", sub: "Below zero: more went out than came in that month." }),
     panel("Month by month", sortTable("months", [
       { label: "Month", value: (x) => x.month, render: (x) => monthLong(x.month) },
       { label: "In", num: true, value: (x) => x.income, render: (x) => chf(x.income, { round: true }) },
@@ -327,8 +321,10 @@ function spendingDesk(ctx) {
   const mtd = f.kpis.spending_mtd, base = f.kpis.spending_mtd_baseline;
   return [
     stats(
-      stat({ label: "Spending a month", value: chf(avg(cur, (m) => m.spending), { round: true }), change: prev ? delta(avg(cur, (m) => m.spending), avg(prev, (m) => m.spending), { goodUp: false }) : null,
-        sub: `average of ${cur.length} months`, spark: cur.map((m) => m.spending), color: IN_OUT.out }),
+      (() => {  // not the period's total (Cash flow shows it as "Money out") nor the cockpit's average: the most expensive month
+        const top = cur.reduce((a, m) => (m.spending > a.spending ? m : a), cur[0]);
+        return stat({ label: "Most expensive month", value: chf(top.spending, { round: true }), sub: monthLong(top.month), spark: cur.map((m) => m.spending), color: IN_OUT.out });
+      })(),
       stat({ label: "This month so far", value: chf(mtd, { round: true }), change: delta(mtd, base, { goodUp: false, title: "vs. what you usually spend by this day" }), sub: `usually ${chf(base, { round: true })} by today` }),
       stat({ label: "Fixed costs", value: chf(f.fixed_monthly, { round: true }), sub: "a month, average of the last 3 months" }),
       stat({ label: "Biggest category", value: cats[0][0], sub: `${chf(cats[0][1] / cur.length, { round: true })} a month · ${pctTxt(cats[0][1] / totalAll, 0)} of all` }),
@@ -375,8 +371,13 @@ function wealthDesk(ctx) {
   const RET = { "Cash & savings": CLASS_COLORS["Cash & savings"], "Pillar 3a": "#5E9483", Investments: CLASS_COLORS.Investments };
   return [
     stats(
-      stat({ label: "Net worth", value: chf(last.total, { round: true }), change: delta(last.total, first.total), sub: `${chf(last.total - first.total, { round: true, sign: true })} in the period`, spark: hist.map((x) => x.total) }),
-      ...classes.map((c) => stat({ label: c, value: chf(last[c], { round: true }), change: delta(last[c], first[c]), sub: `${pctTxt(last[c] / last.total, 0)} of net worth`, spark: hist.map((x) => x[c]), color: c === "Pillar 3a" ? "#5E9483" : CLASS_COLORS[c] })),
+      // Not the cockpit's balances again (and not the change table below): what only this desk knows.
+      (() => {  // the last full year's money-weighted return of the investments
+        const y = [...years].reverse().find((r) => !r.ytd && r.classes?.Investments?.return != null);
+        return y ? stat({ label: `Return ${y.year}, investments`, value: pctTxt(y.classes.Investments.return), tone: y.classes.Investments.return < 0 ? "bad" : null,
+          sub: "money-weighted (Modified Dietz)" }) : null;
+      })(),
+      fees.length ? stat({ label: `Costs ${fees.at(-1).year}`, value: chf(fees.at(-1).total), sub: `bank fees and trading${fees.at(-1).year == f.today.slice(0, 4) ? ", so far" : ""}` }) : null,
       f.drawdown ? stat({ label: "Largest dip", value: pctTxt(f.drawdown.max_pct), tone: "bad", sub: `${month(f.drawdown.peak_month, { year: true })} → ${month(f.drawdown.trough_month, { year: true })}, ${f.drawdown.method}` }) : null,
     ),
     panel("Asset classes over time", h("div", {},

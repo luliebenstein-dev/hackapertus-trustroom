@@ -76,7 +76,8 @@ function status(ctx) {
   const n = openAlerts(f).filter((a) => a.severity !== "info").length;
   const headline = HEADLINES[ctx.tone]?.[f.status]?.(n) ?? HEADLINES.factual[f.status](n);
   const sev = SEVERITY[f.status];
-  const chips = ctx.mode === "detailed"
+  const chips = ctx.desks ? []  // the cockpit tiles show these
+    : ctx.mode === "detailed"
     ? [["Liquidity", chf(f.kpis.liquidity, { round: true })], ["Financial assets", chf(f.kpis.financial_assets, { round: true })],
        ...(f.kpis.savings_rate_12m !== null ? [["Savings rate 12m", pct(f.kpis.savings_rate_12m, 1)]] : [])]
       .map(([l, v]) => h("span", { class: "sb-chip" }, h("span", { class: "muted" }, l), h("b", {}, v)))

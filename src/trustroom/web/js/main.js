@@ -148,6 +148,7 @@ function moduleCtx() {
   const layout = standard ? room.standard_layout : room.layout;
   return {
     facts: room.facts, mode: layout.mode, tone: standard ? "factual" : room.layout.tone, narrative, profile: room.profile,
+    desks: !standard && layout.mode === "detailed",  // the analyst's desks: their cockpit tiles show the key figures
     nav: navigate, track: standard ? () => {} : (kind, extra) => track(kind, extra),
     patch: (changes, message) => refreshLayout(api.patch(changes), message),
   };
