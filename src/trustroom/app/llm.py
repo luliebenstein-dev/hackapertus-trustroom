@@ -182,7 +182,7 @@ def calm_headline(facts: dict) -> str:
     slots = calm_slots(facts)
     # Plain and factual: where they stand, not how they should feel (no "it's okay", no "breathe").
     if "first_point" in slots:
-        return f"Today one thing needs you: {slots['first_point'].value}. Everything else can wait."
+        return "One thing needs you today. Everything else can wait."  # what it is, the panel below says
     if "good_news" in slots:
         return f"Nothing needs you today. {slots['good_news'].value}."
     return "Nothing needs you today."
