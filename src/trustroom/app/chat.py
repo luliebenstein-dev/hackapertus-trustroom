@@ -1268,7 +1268,10 @@ async def answer(messages: list[dict], f: dict, profile: dict, calm: bool = Fals
                             source="apertus", intent=intent, checked=False, suggestions=suggestions(f, profile),
                             web=_web_public(web))
         if msg is None:
-            return _message("I can't answer that reliably yet.",
+            german = bool(NON_ENGLISH.search(question))
+            return _message("Das kann ich dir gerade nicht sicher beantworten." if german else "I can't answer that reliably yet.",
+                            "Ich konnte nicht jede Zahl meiner Antwort mit deinen Daten prüfen, und raten will ich nicht. "
+                            "Frag gern etwas anders, zum Beispiel zu einem Monat oder einem Konto." if german else
                             "I couldn't check every figure of my answer against your data, and I'd rather not guess. "
                             "Please ask a bit differently, for example about one month or one account.",
                             source="apertus", intent=intent, checked=False, suggestions=suggestions(f, profile),
