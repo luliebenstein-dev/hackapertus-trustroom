@@ -133,6 +133,8 @@ Reply with the two sentences only."""
 
 async def narrate(facts: dict, tone: str, calm: bool = False) -> dict:
     fallback = {"text": calm_headline(facts) if calm else template_headline(facts, tone), "source": "template"}
+    if calm:  # the calm view's line is fixed and factual: right in every situation, at once
+        return fallback
     if not ENABLED:
         return fallback
     if calm:
@@ -178,11 +180,12 @@ def calm_slots(facts: dict) -> number_slots.Slots:
 
 def calm_headline(facts: dict) -> str:
     slots = calm_slots(facts)
+    # Plain and factual: where they stand, not how they should feel (no "it's okay", no "breathe").
     if "first_point" in slots:
-        return f"It's a lot right now, and that's okay. Today, just one thing: {slots['first_point'].value}."
+        return f"Today one thing needs you: {slots['first_point'].value}. Everything else can wait."
     if "good_news" in slots:
-        return f"It's okay to feel this way. Nothing is urgent today: {slots['good_news'].value}."
-    return "It's okay to feel this way. Nothing is urgent today."
+        return f"Nothing needs you today. {slots['good_news'].value}."
+    return "Nothing needs you today."
 
 
 # --- Onboarding free text ---------------------------------------------------------------------
