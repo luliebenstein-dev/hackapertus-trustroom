@@ -2,7 +2,7 @@
 
 Our Hack Apertus Zurich pitch (ti&m challenge), as one self-contained web page.
 
-**Open it:** double-click `index.html`, or visit the GitHub Pages link if this repo has Pages turned on.
+**Open it:** double-click `index.html` (with animations and click steps), or read [`TrustRoom_Pitch_Deck.pdf`](TrustRoom_Pitch_Deck.pdf), the 10-slide version for the submission.
 
 | Key | Action |
 | --- | --- |
