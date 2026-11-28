@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, afford, amounts, bank, basics_de, cards, chartreply, chat, documents, forecast, goalchat, llm, memory, profile as profiles, purchase, rent, spending, transfers, websearch, whytight, widgets
+from . import adapt, afford, amounts, bank, basics_de, cards, chartreply, chat, documents, forecast, goalchat, llm, memory, profile as profiles, purchase, rent, spending, todo, transfers, websearch, whytight, widgets
 from . import compose as composer
 from .insights import _fmt_chf as _chf, build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
@@ -440,6 +440,9 @@ async def _chat_answer(body: Chat, token: str, profile: dict, facts: dict) -> di
         return result
     if transfers.is_request(q):  # "Überweise 50 an …": a card to check and confirm, nothing is sent
         return await transfers.from_chat(q, facts, token)
+    # "Wie kann ich schneller für den Tesla sparen?": their own goal's plan and levers, not a price to look up.
+    if afford.wants_plan(q, facts):
+        return afford.plan_answer(q, facts, de)
     # "Kann ich mir die Japan-Reise mit meinen Ersparnissen leisten?": a goal they are already saving for, answered from
     # their own goals and accounts (and an uploaded offer for it), never from the web.
     if afford.wanted(q, facts):
@@ -463,6 +466,19 @@ async def _chat_answer(body: Chat, token: str, profile: dict, facts: dict) -> di
     # "Warum ist es diesen Monat so knapp?": the bills until payday, a missing income, everyday costs, said exactly.
     if whytight.wanted(q, facts):
         return whytight.answer(q, facts, de)
+    # "Was kann ich tun, damit es besser wird?": the open points the bank found, each with its next step.
+    if todo.wanted(q, facts):
+        result = todo.answer(q, facts, de)
+        if result.pop("translate", False) and llm.ENABLED:  # the steps are written in English; the bold line is ours
+            german = await chat._translate(result["text"], q)
+            if german:
+                lines = [l for l in german.splitlines() if l.strip()]
+                while lines and lines[0].rstrip().endswith("?"):  # it sometimes repeats the question first
+                    lines.pop(0)
+                if lines:
+                    result["text"] = "\n".join(lines).replace("ß", "ss")  # Swiss German
+                    result["translated"] = True
+        return result
     # "… over the last 6 months as a chart?": a chart (pinnable as a widget), not a sentence.
     if chartreply.wanted(q):
         result = chartreply.answer(q, facts, de)

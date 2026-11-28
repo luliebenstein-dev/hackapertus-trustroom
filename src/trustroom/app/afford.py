@@ -145,3 +145,41 @@ def answer_for(goal: dict, facts: dict, de: bool, document: dict | None = None) 
         out["quotes"] = [{"id": f"doc{i}", "n": i + 1, "text": q, "domain": document.get("file") or T("deine Offerte", "your offer"),
                           "title": document["name"], "url": ""} for i, q in enumerate(document["quotes"])]
     return out
+
+
+SAVE_FASTER = re.compile(r"\b(?:schneller|rascher|früher|frueher|mehr)\b.{0,40}\bspar\w*|\bspar\w*\b.{0,40}\b(?:schneller|rascher|früher)\b|"
+                         r"\bwie (?:kann|könnte|koennte) ich\b.{0,40}\bspar\w*|\bsave (?:up )?(?:faster|quicker|more)\b|"
+                         r"\bhow (?:can|could) i save\b|\breach (?:it|my goal) (?:faster|sooner)\b", re.I)
+_DE_CAT = {"Eating out": "auswärts essen", "Shopping": "Shopping", "Leisure & travel": "Freizeit & Reisen", "Groceries": "Lebensmittel",
+           "Phone, internet & subscriptions": "Telefon, Internet & Abos", "Transport & car": "Verkehr & Auto", "Health & insurance": "Gesundheit & Versicherung"}
+
+
+def wants_plan(question: str, facts: dict) -> bool:
+    """ "Wie kann ich schneller für den Tesla sparen?": their own goal, not a product to look up."""
+    goal = find_goal(question, facts)
+    return bool(goal and goal["kind"] == "dream" and SAVE_FASTER.search(question) and (facts.get("dream") or {}).get("levers"))
+
+
+def plan_answer(question: str, facts: dict, de: bool) -> dict:
+    """The goal's own savings plan: today's pace, with the plan, and the levers from their own spending."""
+    T = (lambda d, e: d) if de else (lambda d, e: e)
+    d = facts["dream"]
+    levers = sorted(d["levers"], key=lambda l: -l["saving"])
+    month = lambda ym: _month(ym, de) or T("–", "–")
+    key = T(f"Mit deinem Sparplan erreichst du «{d['name']}» im {month(d['eta_plan'])} statt im {month(d['eta_current'])}.",
+            f"With your savings plan you reach “{d['name']}” in {month(d['eta_plan'])} instead of {month(d['eta_current'])}.")
+    lines = ", ".join(T(f"{round(l['share'] * 100)}% weniger {_DE_CAT.get(l['category'], l['category'])} (+{_fmt_chf(l['saving'])})",
+                        f"{round(l['share'] * 100)}% less {l['category'].lower()} (+{_fmt_chf(l['saving'])})") for l in levers)
+    text = T(f"Heute bleiben dir im Schnitt {_fmt_chf(max(d['capacity'], 0))} im Monat dafür übrig; mit dem Plan sind es {_fmt_chf(d['plan_capacity'])}. "
+             f"Die Hebel aus deinen eigenen Ausgaben der letzten 3 Monate: {lines}. Noch fehlen {_fmt_chf(d['remaining'])}.",
+             f"Today about {_fmt_chf(max(d['capacity'], 0))} a month is left over for it; with the plan {_fmt_chf(d['plan_capacity'])}. "
+             f"The levers from your own spending of the last 3 months: {lines}. Still missing: {_fmt_chf(d['remaining'])}.")
+    figures = [{"value": f"+{_fmt_chf(l['saving'])}", "means": T(f"Was {round(l['share'] * 100)}% weniger {_DE_CAT.get(l['category'], l['category'])} im Monat bringt",
+                                                               f"What {round(l['share'] * 100)}% less {l['category'].lower()} saves a month"), "path": l["path"]}
+               for l in levers if l.get("path")]
+    if d.get("account_path"):
+        figures.append({"value": _fmt_chf(d["remaining"]), "means": T(f"Fehlt noch, gespart auf dem {d['account_name']}", f"Still missing, saved on {d['account_name']}"),
+                        "path": d["account_path"]})
+    return {"key": key, "text": text, "step": T("Im Tab deines Ziels kannst du die Hebel an- und abwählen und siehst das Datum live.",
+                                                "On your goal's tab you can switch the levers on and off and see the date move."),
+            "links": [], "source": "facts", "intent": "goal_plan", "checked": True, "figures": figures}
