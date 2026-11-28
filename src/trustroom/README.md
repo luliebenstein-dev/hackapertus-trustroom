@@ -105,6 +105,25 @@ only asked when none fits. Every figure comes from the bank's data or a document
 | Did I pay my rent in each of the last 3 months? | `app/rent.py` | Checked month by month in the bookings ("Miete November" …), each payment linked. |
 | Does the salary on this payslip match what I received on my account? | `app/documents.py` | The payslip's net pay (read from its table) against the salary booking, to the centime. |
 | How much mortgage interest did we pay in 2025, and when does my next tranche mature? | `chat.exact_answer` | What was paid in 2025 (CHF 8'673.38 for Marco, the same as his Zinsausweis) and the next tranche. |
+| Komme ich in den nächsten 3 Monaten in einen Engpass? (scenarios) | `app/forecast.py` | A cautious month-by-month projection with the first tight month, a chart and the bookings it is built on. |
+
+### Scenarios, "why", and every figure leads to its bookings
+
+- **Scenarios (`app/forecast.py`):** "Komme ich in den nächsten 3 Monaten in einen Engpass?", "Was wäre, wenn ich jeden
+  Monat 500 mehr ausgebe?", "… wenn mein Lohn wegfällt?", "… wenn ich im Januar CHF 2'000 ausgebe?". The code projects
+  their own money (accounts without pillar 3a, without a child's account) month by month, cautiously: the higher
+  spending and the lower income of the same month last year (its season) and the last six months (today's level);
+  the first month uses the same sum as "until payday". Two values per month: the month's end and the lowest point
+  before the salary. The answer names the first month that gets tight, draws the months (below zero too), links the
+  bookings each month is built on, and can be pinned as a widget.
+- **"Warum ist es so knapp?" (`app/whytight.py`):** the bills until payday (the biggest named), an income that usually
+  comes but hasn't yet, everyday costs, and whether they spent more than usual, exactly.
+- **Figures are links:** every figure in a chat answer says on hover what it is and opens the bookings or page behind
+  it on a click (`chat.with_paths`: a month's figures its movements, a balance its account, a bill the pending
+  payments, a category its bookings). The newer exact answers bring their own figures with their bookings; for the
+  classic ones only amounts that mean one thing are linked (never by a coincidentally equal amount).
+- Apertus' sentences whose figures can't be checked are left out silently: what is shown is checked; that something
+  was left out is logged, not shown as a warning.
 
 ### Documents (`app/documents.py`, paper clip in the chat)
 

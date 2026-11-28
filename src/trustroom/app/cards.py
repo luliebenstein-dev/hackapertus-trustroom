@@ -87,6 +87,8 @@ async def answer(token: str, question: str, facts: dict, de: bool) -> dict | Non
         names = ", ".join(sorted({t["merchant_name"] for t in other})[:5])
         text += T(f" Nicht mitgezählt, weil es keine Shops sind: online bezahlte Abos und Tickets ({_fmt_chf(sum(t['amount_chf'] for t in other))}: {names}).",
                   f" Not counted, as they are not shops: subscriptions and tickets paid online ({_fmt_chf(sum(t['amount_chf'] for t in other))}: {names}).")
+    figures = [{"value": _fmt_chf(total), "means": T(f"Online-Einkäufe bei Shops {when}, mit deiner Karte", f"Online purchases at shops {when}, with your card"), "path": "/cards"}]
+    figures += [{"value": _exact(v), "means": T(f"{name}, online mit deiner Karte {when}", f"{name}, online with your card {when}"), "path": "/cards"} for name, v in top[:7]]
     return {"key": T(f"Bei Online-Shops hast du {when} {_fmt_chf(total)} ausgegeben.", f"You spent {_fmt_chf(total)} at online shops {when}."),
             "text": text, "step": None, "links": [{"label": T("Kartentransaktionen", "Card transactions"), "path": "/cards"}],
-            "source": "facts", "intent": "online_shops", "checked": True}
+            "source": "facts", "intent": "online_shops", "checked": True, "figures": figures}

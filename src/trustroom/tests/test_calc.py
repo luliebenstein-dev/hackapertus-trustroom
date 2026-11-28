@@ -363,7 +363,7 @@ class ChatPath(unittest.TestCase):
         slots = chat.chat_slots(self.f, "")
         self.assertEqual(out["key"], f"{slots['in_last_3m_total'].value} came in.")
         self.assertEqual(out["text"], "Well done.")
-        self.assertIn("left out", out["note"])
+        self.assertNotIn("note", out)  # only checked sentences are shown; that some were left out is logged, not shown
         self.assertTrue(out["checked"])
 
     def test_last_resort_without_json(self):

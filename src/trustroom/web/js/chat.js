@@ -8,6 +8,7 @@
 import { api } from "./api.js";
 import { transferCard } from "./pay.js";
 import { purchaseCard } from "./purchase.js";
+import { signedBars } from "./analyst.js";
 import { barChart, PALETTE } from "./charts.js";
 import { chf, fill, h, icon, iconEl, toast } from "./util.js";
 
@@ -24,7 +25,10 @@ export function resetChat() {
   uploading = null;
 }
 
-/** Text with its figures highlighted: each known figure becomes a mark that tells its meaning on hover. */
+let openPath = null; // set by renderChat: opens the bookings behind a figure
+
+/** Text with its figures highlighted: each known figure tells its meaning on hover; one with bookings behind it opens
+ *  them on a click (or Enter), in the e-banking. */
 function withFigures(text, figures) {
   if (!text) return [];
   const known = (figures || []).filter((f) => f.value && text.includes(f.value)).sort((a, b) => b.value.length - a.value.length);
@@ -32,13 +36,19 @@ function withFigures(text, figures) {
   const pattern = new RegExp(`(${known.map((f) => f.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g");
   return text.split(pattern).filter((part) => part !== "").map((part) => {
     const fig = known.find((f) => f.value === part);
-    return fig ? h("mark", { class: "fig", title: fig.means, "data-tip": fig.means, tabindex: "0" }, part) : part;
+    if (!fig) return part;
+    if (!fig.path || !openPath) return h("mark", { class: "fig", title: fig.means, "data-tip": fig.means, tabindex: "0" }, part);
+    const tip = `${fig.means} · click to see the bookings`;
+    const go = () => openPath(fig.path);
+    return h("mark", { class: "fig linked", role: "link", title: tip, "data-tip": tip, tabindex: "0", onclick: go,
+      onkeydown: (e) => { if (e.key === "Enter") go(); } }, part);
   });
 }
 
 /** opts: { firstName, suggestions, llm, nav(path), track(kind, extra), calm(): boolean, openMemory(),
  *          widgetPreview(spec) -> {title, body}, pinWidget(spec) -> Promise } */
 export function renderChat(opts) {
+  openPath = (path) => { opts.track?.("trace", { module: "chat" }); opts.nav(path); };
   const list = h("div", { class: "chat-list", "aria-live": "polite" });
   const input = h("textarea", { rows: 1, placeholder: "Ask about your money…", "aria-label": "Your question" });
   const send = h("button", { class: "btn btn-primary chat-send", "aria-label": "Send", html: icon("arrow", 18) });
@@ -220,7 +230,10 @@ export function renderChat(opts) {
     return h("div", { class: "widget-card chart-card" },
       h("div", { class: "widget-card-head" }, iconEl("chart", 14), h("b", {}, c.title)),
       h("div", { class: "widget-card-body" },
-        barChart({ labels: c.labels, series, height: 210, tipFmt: (v) => chf(v, { round: true }) }),
+        series.some((s) => s.values.some((v) => v < 0))  // below zero (a projected gap): bars that go down, not cut off at zero
+          ? signedBars({ labels: c.labels, series, height: 230, tipFmt: (v) => chf(v, { round: true }),
+              fmt: (v) => `${v < 0 ? "−" : ""}${Math.abs(v) >= 1000 ? `${(Math.abs(v) / 1000).toFixed(Math.abs(v) % 1000 ? 1 : 0)}k` : Math.round(Math.abs(v))}` })
+          : barChart({ labels: c.labels, series, height: 210, tipFmt: (v) => chf(v, { round: true }) }),
         series.length > 1 ? h("div", { class: "legend-inline" }, series.map((s) => h("span", {}, h("i", { class: "sw", style: { background: s.color } }), s.name))) : null),
       h("div", { class: "widget-card-actions" },
         m.widgetState === "pinned"

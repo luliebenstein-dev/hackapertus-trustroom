@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import adapt, afford, amounts, bank, basics_de, cards, chartreply, chat, documents, goalchat, llm, memory, profile as profiles, purchase, rent, spending, transfers, websearch, widgets
+from . import adapt, afford, amounts, bank, basics_de, cards, chartreply, chat, documents, forecast, goalchat, llm, memory, profile as profiles, purchase, rent, spending, transfers, websearch, whytight, widgets
 from . import compose as composer
 from .insights import _fmt_chf as _chf, build_facts, plan_goal, status_of, target_alerts
 from .layout import MODULES, build_layout
@@ -387,6 +387,33 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
     profile, facts = await _room(token)
     if not body.messages:
         raise HTTPException(422, "No message")
+    result = await _chat_answer(body, token, profile, facts)
+    # Every figure of the bank's data in the answer is marked: its meaning on hover, its bookings on a click
+    # (Apertus' answers carry them already; the exact answers get them here).
+    # Only for the classic exact answers (they print the same figures the slots hold), and only amounts in CHF that
+    # mean one thing: live, "CHF 467" (subscriptions paid online) was linked to an unrelated booking of the same amount.
+    # The newer exact answers (rent, online shops, projections, documents, …) bring their own figures with their bookings.
+    if isinstance(result, dict) and not result.get("figures") and result.get("source") == "facts" and result.get("intent") in CLASSIC_INTENTS:
+        q = next((m.get("content") for m in reversed(body.messages) if m.get("role") == "user"), "") or ""
+        try:
+            slots = chat.chat_slots(facts, str(q))
+            counts: dict[str, int] = {}
+            for s in slots.values():
+                counts[s.value] = counts.get(s.value, 0) + 1
+            unique = {n: s for n, s in slots.items() if counts[s.value] == 1 and "CHF" in s.value and s.path}
+            found = chat.figures_in(f"{result.get('key') or ''} {result.get('text') or ''} {result.get('step') or ''}", unique)
+            if found:
+                result["figures"] = found
+        except Exception as error:  # noqa: BLE001 - marking figures is a help, never a reason to fail
+            print(f"figures not marked: {error}", flush=True)
+    return result
+
+
+CLASSIC_INTENTS = {intent for intent, _ in basics_de.INTENTS} | {"spending", "payday", "bills", "mortgage", "portfolio", "savings",
+                                                               "best_month", "worst_month", "status", "dream", "goal"}
+
+
+async def _chat_answer(body: Chat, token: str, profile: dict, facts: dict) -> dict:
     question = next((m.get("content") for m in reversed(body.messages) if m.get("role") == "user"), "") or ""
     q, de = str(question)[:600], _german(str(question))
     approved = " ".join(str(body.web_query).split())[:200] if body.web_query else None
@@ -429,6 +456,13 @@ async def chat_endpoint(body: Chat, authorization: str | None = Header(None)) ->
         result = await rent.answer(token, q, facts, de)
         if result:
             return result
+    # "Komme ich in den nächsten 3 Monaten in einen Engpass?", "Was wäre, wenn ich jeden Monat 500 mehr ausgebe?":
+    # a month-by-month projection (and the scenario applied to it), not only until payday.
+    if forecast.wanted(q, facts):
+        return forecast.answer(q, facts, de)
+    # "Warum ist es diesen Monat so knapp?": the bills until payday, a missing income, everyday costs, said exactly.
+    if whytight.wanted(q, facts):
+        return whytight.answer(q, facts, de)
     # "… over the last 6 months as a chart?": a chart (pinnable as a widget), not a sentence.
     if chartreply.wanted(q):
         result = chartreply.answer(q, facts, de)

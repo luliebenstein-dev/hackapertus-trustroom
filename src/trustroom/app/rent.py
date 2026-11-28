@@ -90,4 +90,6 @@ async def answer(token: str, question: str, facts: dict, de: bool) -> dict | Non
     else:
         key = T(f"Nein: Im {', '.join(mname(m) for m in missing)} finde ich keine Mietzahlung.", f"No: I find no rent payment in {', '.join(mname(m) for m in missing)}.")
     text = T(f"An {payee}: ", f"To {payee}: ") + "; ".join(lines) + "." + nxt
-    return {"key": key, "text": text, "step": None, "links": links, "source": "facts", "intent": "rent", "checked": True}
+    amounts = {_chf(-b["amount"]) for b in rents if b["booking_date"][:7] in full}
+    figures = [{"value": v, "means": T(f"Mietzahlung an {payee}", f"Rent paid to {payee}"), "path": links[0]["path"]} for v in amounts] if links else []
+    return {"key": key, "text": text, "step": None, "links": links, "source": "facts", "intent": "rent", "checked": True, "figures": figures}

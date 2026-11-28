@@ -752,3 +752,7 @@ body.animate-in .mh-tl-bar { transform-origin: left center; animation: tr-bar-x 
 .docs-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .docs-name b { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .docs-empty { margin: 0; }
+/* A figure in the chat with bookings behind it: a click opens them */
+mark.fig.linked { cursor: pointer; text-decoration: underline; text-decoration-style: dotted; text-decoration-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  text-underline-offset: 3px; transition: background-color 0.15s; }
+mark.fig.linked:hover, mark.fig.linked:focus-visible { background: color-mix(in srgb, var(--primary) 16%, transparent); outline: none; }

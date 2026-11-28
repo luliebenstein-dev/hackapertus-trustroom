@@ -138,7 +138,9 @@ def answer_for(goal: dict, facts: dict, de: bool, document: dict | None = None) 
         if liquid >= cost:
             body += T(f" Mit allen Konten zusammen ({_fmt_chf(liquid)}, ohne Säule 3a) ginge es heute schon, dann bliebe aber weniger Reserve.",
                       f" With all your accounts together ({_fmt_chf(liquid)}, without pillar 3a) it would work today, but with less of a reserve.")
-    out = {"key": key, "text": body, "step": step, "links": links, "source": "facts", "intent": "afford_goal", "checked": True}
+    out = {"key": key, "text": body, "step": step, "links": links, "source": "facts", "intent": "afford_goal", "checked": True,
+           "figures": [{"value": _fmt_chf(saved), "means": T(f"Heute auf dem {on}", f"Today on your {on}"), "path": goal["account_path"]}]
+           if on and goal.get("account_path") else []}
     if document and document.get("quotes"):  # the offer's own lines, word for word, each on its own
         out["quotes"] = [{"id": f"doc{i}", "n": i + 1, "text": q, "domain": document.get("file") or T("deine Offerte", "your offer"),
                           "title": document["name"], "url": ""} for i, q in enumerate(document["quotes"])]
