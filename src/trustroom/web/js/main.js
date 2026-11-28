@@ -388,7 +388,8 @@ function card(m, { personal }) {
 }
 
 function renderSuggestions(list) {
-  return (list || []).map((s) =>
+  return (list || []).slice(0, 1).map((s) =>  // one suggestion at a time; the next comes once this one is answered
+
     h("div", { class: "suggestion" },
       h("span", { class: "sugg-icon", html: icon("sparkle", 18) }),
       h("div", { class: "sugg-text" }, h("div", { class: "eyebrow" }, "Your TrustRoom noticed"), s.text),

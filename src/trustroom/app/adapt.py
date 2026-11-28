@@ -168,6 +168,23 @@ def evaluate(profile: dict) -> None:
                                         f"based on how you use your TrustRoom.")
 
 
+def _without_wealth_tab(layout: dict, profile: dict) -> None:
+    """The balanced room has no Wealth tab: everyday money and the goal matter here, asset charts are for the
+    detailed view. Its charts wait under "more" (addable); one the customer added, or one with an open alert, moves to
+    the overview instead, so nothing important disappears."""
+    added = set(profile.get("added") or [])
+    keep = []
+    for m in layout["modules"]:
+        if m["section"] != "wealth":
+            keep.append(m)
+        elif m["protected"] or m["id"] in added:
+            keep.append({**m, "section": "overview"})
+        else:
+            layout["more"].append(m)
+    layout["modules"] = keep
+    layout["sections"] = [x for x in layout["sections"] if x["id"] != "wealth"]
+
+
 def suggestions(profile: dict) -> list[dict]:
     if (profile.get("ui") or {}).get("view_locked"):
         return []
@@ -284,5 +301,7 @@ def feedback(profile: dict, direction: str) -> None:
 
 def room_layout(profile: dict, facts: dict) -> dict:
     layout = build_layout(profile, facts)
+    if layout["mode"] == "balanced":
+        _without_wealth_tab(layout, profile)
     layout["suggestions"] = suggestions(profile)
     return layout
